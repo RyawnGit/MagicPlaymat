@@ -1,0 +1,279 @@
+// The stack: a list of spells, triggers and abilities waiting to resolve, built by
+// hand from a panel in the hand window once it's needed. It only keeps track of the
+// order, so resolving something never moves a card. The playmat shows it to everyone.
+// Uses functions from app.js, deck.js and inspect.js.
+
+const PLAYERS_KEY = 'playmat-players'; // the names given to the players
+const DEFAULT_PLAYERS = ['Me', 'Player 2', 'Player 3', 'Player 4'];
+const PLAYER_COLORS = ['#6fd3ff', '#ff9d6f', '#9be36f', '#e39bff'];
+const MAX_STACK_ROWS = 6; // shown on the playmat under the next one to resolve
+const COMMON_TRIGGERS = [
+  'Rhystic Study', 'Mystic Remora', 'Esper Sentinel', 'Smothering Tithe', 'Orcish Bowmasters',
+  'Faerie Mastermind', 'Trouble in Pairs', 'Consecrated Sphinx', 'Archivist of Oghma',
+  'Ragavan, Nimble Pilferer', 'Sheoldred, the Apocalypse', 'Talion, the Kindly Lord',
+  'Beast Whisperer', 'Guardian Project', 'Aetherflux Reservoir', 'Blood Artist',
+  'Zulaport Cutthroat', "Thassa's Oracle", 'Hullbreaker Horror',
+];
+
+const stackBox = document.getElementById('stack');
+const savedPlayers = readSaved(PLAYERS_KEY);
+const players = DEFAULT_PLAYERS.map((name, i) => savedPlayers?.[i] || name);
+const commonImages = new Map(); // name -> picture, loaded when the panel first opens
+
+// Each is { name, image, kind, player }. The last one is on top, so it resolves
+// first. player is a position in players.
+let stack = [];
+let updateStackPanel = () => {}; // set each time the hand window opens
+
+// ---------- The stack itself ----------
+
+function isSameOnStack(a, b) {
+  return a.name === b.name && a.kind === b.kind && a.player === b.player;
+}
+
+// From the top down, with neighbours that are the same counted together. first is
+// where the group starts in the order things resolve.
+function stackGroups() {
+  const groups = [];
+  [...stack].reverse().forEach((item, i) => {
+    const last = groups.at(-1);
+    if (last && isSameOnStack(last.item, item)) last.count += 1;
+    else groups.push({ item, count: 1, first: i + 1 });
+  });
+  return groups;
+}
+
+function setStack(items) {
+  stack = items;
+  showStack();
+  updateStackPanel();
+}
+
+function addToStack(name, image, kind, player) {
+  setStack([...stack, { name, image, kind, player }]);
+}
+
+function describeOnStack({ name, kind, player }) {
+  return `${name} (${players[player]}, ${kind.toLowerCase()})`;
+}
+
+function resolveTop() {
+  const item = stack.at(-1);
+  if (!item) return;
+  setStack(stack.slice(0, -1));
+  announce(`Resolved: ${describeOnStack(item)}`);
+}
+
+// For something countered, or added by mistake.
+function removeFromStack(item) {
+  setStack(stack.filter((other) => other !== item));
+  announce(`Removed from the stack: ${describeOnStack(item)}`);
+}
+
+// Swaps a group with the one above it.
+function moveUpStack(index) {
+  const parts = [];
+  for (const { count } of stackGroups()) {
+    const taken = parts.reduce((sum, part) => sum + part.length, 0);
+    parts.push([...stack].reverse().slice(taken, taken + count));
+  }
+  [parts[index - 1], parts[index]] = [parts[index], parts[index - 1]];
+  setStack(parts.flat().reverse());
+}
+
+// Loads pictures for the common triggers. Without them, names still work.
+async function loadCommonTriggers() {
+  if (commonImages.size) return;
+  try {
+    const found = await fetchCollection(COMMON_TRIGGERS.map((name) => ({ name })), () => {});
+    found.map(toCard).forEach(({ name, image }) => commonImages.set(name, image));
+  } catch {
+    return; // tries again the next time the panel opens
+  }
+  stack.forEach((item) => { item.image ??= commonImages.get(item.name); });
+  showStack();
+}
+
+// ---------- On the playmat ----------
+
+function createPart(doc, tag, className, text = '') {
+  const el = doc.createElement(tag);
+  el.className = className;
+  el.textContent = text;
+  return el;
+}
+
+function createStackRow({ item, count, first }, isNext) {
+  const row = createPart(document, 'div', isNext ? 'stack-row stack-next' : 'stack-row');
+  const order = count > 1 ? `${first}\u2013${first + count - 1}` : String(first);
+  row.append(createPart(document, 'span', 'stack-order', order));
+  if (item.image) {
+    const image = createPart(document, 'img', '');
+    image.src = item.image;
+    image.alt = '';
+    image.draggable = false; // so dragging it moves the whole stack
+    row.append(image);
+  }
+  const details = createPart(document, 'div', 'stack-details');
+  const player = createPart(document, 'span', 'stack-player', players[item.player]);
+  player.style.background = PLAYER_COLORS[item.player];
+  details.append(
+    createPart(document, 'strong', '', item.name + (count > 1 ? ` \u00d7${count}` : '')),
+    player,
+    ` ${item.kind}`
+  );
+  row.append(details);
+  return row;
+}
+
+function showStack() {
+  const groups = stackGroups();
+  const shown = groups.slice(0, MAX_STACK_ROWS + 1);
+  const hidden = groups.slice(shown.length).reduce((sum, { count }) => sum + count, 0);
+  stackBox.hidden = !stack.length;
+  stackBox.replaceChildren(
+    createPart(document, 'p', '', `Stack: ${stack.length} \u00b7 top resolves first`),
+    ...shown.map((group, i) => createStackRow(group, i === 0)),
+    ...(hidden ? [createPart(document, 'p', '', `and ${hidden} more below`)] : [])
+  );
+  keepStackInside();
+}
+
+function keepStackInside() {
+  if (stackBox.hidden) return;
+  stackBox.style.left = `${clamp(stackBox.offsetLeft, 0, PLAYMAT_WIDTH - stackBox.offsetWidth)}px`;
+  stackBox.style.top = `${clamp(stackBox.offsetTop, 0, Math.max(0, PLAYMAT_HEIGHT - stackBox.offsetHeight))}px`;
+}
+
+// It can be dragged out of the way of the cards under it.
+let stackDrag = null;
+
+stackBox.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0) return;
+  stackDrag = { x: e.pageX - stackBox.offsetLeft, y: e.pageY - stackBox.offsetTop };
+  stackBox.setPointerCapture(e.pointerId);
+});
+stackBox.addEventListener('pointermove', (e) => {
+  if (!stackDrag) return;
+  stackBox.style.left = `${e.pageX - stackDrag.x}px`;
+  stackBox.style.top = `${e.pageY - stackDrag.y}px`;
+  keepStackInside();
+});
+for (const type of ['pointerup', 'pointercancel']) {
+  stackBox.addEventListener(type, () => { stackDrag = null; });
+}
+
+// ---------- The panel in the hand window ----------
+
+function setUpStack(find) {
+  const doc = find('stack-panel').ownerDocument;
+  const quickList = find('stack-quick');
+  let player = 0; // who the next one added belongs to
+  let showsCommon = true; // or the triggers already on the stack
+
+  const playerRows = players.map((name, i) => {
+    const row = createPart(doc, 'label', 'stack-player-choice');
+    const radio = doc.createElement('input');
+    radio.type = 'radio';
+    radio.name = 'stack-player';
+    radio.checked = i === player;
+    radio.addEventListener('change', () => { player = i; });
+    const text = doc.createElement('input');
+    text.value = name;
+    text.maxLength = 16;
+    text.spellcheck = false;
+    text.setAttribute('aria-label', `Name of player ${i + 1}`);
+    text.style.borderColor = PLAYER_COLORS[i];
+    // Clicking a name chooses that player too.
+    text.addEventListener('focus', () => {
+      radio.checked = true;
+      player = i;
+    });
+    text.addEventListener('input', () => {
+      players[i] = text.value.trim() || DEFAULT_PLAYERS[i];
+      store(PLAYERS_KEY, players);
+      showStack();
+      updateStackPanel();
+    });
+    row.append(radio, text);
+    return row;
+  });
+  find('stack-players').replaceChildren(...playerRows);
+
+  // The card in the inspect area is the one to add: the last clicked or searched for.
+  function addInspected(kind) {
+    if (!inspected) return;
+    const { data, flipped } = inspected;
+    addToStack(data.name, (flipped && data.backImage) || data.image, kind, player);
+  }
+  const kindButtons = ['Spell', 'Trigger', 'Ability'].map((kind) =>
+    createButton(kind, () => addInspected(kind)));
+  find('stack-add').replaceChildren(...kindButtons);
+
+  function showQuickList() {
+    find('stack-common').classList.toggle('active', showsCommon);
+    find('stack-repeat').classList.toggle('active', !showsCommon);
+    if (showsCommon) {
+      quickList.replaceChildren(...COMMON_TRIGGERS.map((name) =>
+        createButton(name, () => addToStack(name, commonImages.get(name), 'Trigger', player))));
+      return;
+    }
+    const triggers = stack.filter((item, i) => item.kind === 'Trigger'
+      && stack.findIndex((other) => isSameOnStack(item, other)) === i);
+    quickList.replaceChildren(...triggers.map((item) => {
+      const button = createButton(`${item.name} \u00b7 ${players[item.player]}`,
+        () => addToStack(item.name, item.image, 'Trigger', item.player));
+      button.style.borderColor = PLAYER_COLORS[item.player];
+      return button;
+    }));
+    if (!triggers.length) quickList.textContent = 'No triggers on the stack yet.';
+  }
+
+  function showItems() {
+    find('stack-items').replaceChildren(...stackGroups().map(({ item, count, first }, i) => {
+      const row = createPart(doc, 'div', 'stack-item');
+      const label = createPart(doc, 'span', '',
+        `${first}. ${item.name}${count > 1 ? ` \u00d7${count}` : ''} \u00b7 ${players[item.player]}`);
+      label.style.color = PLAYER_COLORS[item.player];
+      const up = createButton('\u2191', () => moveUpStack(i));
+      up.title = 'Move up, to resolve sooner';
+      up.disabled = i === 0;
+      const remove = createButton('Remove', () => removeFromStack(item));
+      remove.title = 'Countered, or added by mistake';
+      row.append(label, up, remove);
+      return row;
+    }));
+    if (!stack.length) find('stack-items').textContent = 'Nothing yet. Add the first spell first.';
+  }
+
+  updateStackPanel = () => {
+    find('stack-card').textContent = inspected?.data.name ?? 'Click or search for a card';
+    kindButtons.forEach((button) => { button.disabled = !inspected; });
+    find('resolve-top').disabled = !stack.length;
+    find('clear-stack').disabled = !stack.length;
+    find('open-stack').textContent = stack.length ? `Stack (${stack.length})` : 'Stack';
+    showQuickList();
+    showItems();
+  };
+
+  find('stack-common').addEventListener('click', () => {
+    showsCommon = true;
+    showQuickList();
+  });
+  find('stack-repeat').addEventListener('click', () => {
+    showsCommon = false;
+    showQuickList();
+  });
+  find('resolve-top').addEventListener('click', resolveTop);
+  find('clear-stack').addEventListener('click', () => {
+    setStack([]);
+    announce('Stack cleared');
+  });
+  find('open-stack').addEventListener('click', () => {
+    updateStackPanel();
+    find('stack-panel').hidden = false;
+    loadCommonTriggers();
+  });
+  find('close-stack').addEventListener('click', () => { find('stack-panel').hidden = true; });
+  updateStackPanel();
+}

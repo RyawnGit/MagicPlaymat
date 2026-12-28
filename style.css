@@ -1,0 +1,614 @@
+/* The playmat window. Styles for cards, buttons and the hand window are in index.html. */
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: #111;
+}
+
+/* Pinned to the top-left so the OBS crop never shifts. */
+#playmat {
+  position: relative;
+  width: 1280px;
+  height: 720px;
+  overflow: hidden;
+  background: var(--playmat-color) var(--playmat-image) center / cover;
+  user-select: none;
+}
+
+/* app.js sets where each zone is. */
+.zone {
+  position: absolute;
+  width: 126px;
+  height: 176px;
+  border-radius: 6px;
+  outline: 2px solid rgb(255 255 255 / 35%);
+}
+
+/* Before the game starts, zones can be dragged. */
+.arranging .zone {
+  outline: 3px dashed #fff;
+  cursor: move;
+}
+
+.arranging .card-side {
+  cursor: move;
+}
+
+#mana-tracker {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 999990; /* above every card */
+  display: flex;
+  gap: 6px;
+  padding: 5px;
+  border-radius: 10px;
+  background: rgb(23 24 29 / 80%);
+}
+
+#mana-tracker .mana-count {
+  cursor: pointer;
+  user-select: none; /* fast clicks don't highlight the number */
+}
+
+#ability-list button {
+  display: block;
+  width: 100%;
+  margin: 4px 0;
+  text-align: left;
+}
+
+#turn-display {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 999990; /* above every card */
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 10px;
+  background: rgb(23 24 29 / 80%);
+  font: bold 16px/24px system-ui, sans-serif;
+  cursor: pointer;
+}
+
+#any-color {
+  padding: 0 8px;
+  color: #fff;
+  font: bold 14px/36px system-ui, sans-serif;
+}
+
+#token-menu,
+#counter-menu {
+  position: absolute;
+  top: 60px;
+  z-index: 999997; /* above every card */
+  width: 320px;
+  max-height: 580px;
+  overflow-y: auto;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel-clear);
+  color: var(--text);
+  font: 14px/18px system-ui, sans-serif;
+}
+
+#token-menu p,
+#token-menu label,
+#counter-menu p,
+#counter-menu label {
+  display: block;
+  margin: 8px 0;
+}
+
+#token-amount,
+#counter-amount {
+  width: 60px;
+}
+
+#token-search,
+#counter-search {
+  width: 100%;
+  margin-top: 12px;
+}
+
+#token-actions button,
+#counter-relevant button,
+#counter-results button,
+#chosen-actions button {
+  display: block;
+  width: 100%;
+  margin: 6px 0;
+  padding: 6px 8px;
+}
+
+.card-list {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.card-list button {
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.card-list button:hover,
+.card-list button:focus {
+  outline: 3px solid var(--accent);
+}
+
+.card-list img {
+  width: 100%;
+  border-radius: 4px;
+  vertical-align: top;
+}
+
+/* Marks tokens, copies and other players' cards. */
+.card-side {
+  position: relative;
+}
+
+.badge {
+  position: absolute;
+  bottom: 4px;
+  left: 4px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: #ffd84a;
+  color: #000;
+  font: bold 11px/15px system-ui, sans-serif;
+}
+
+/* Stays upright when its card is tapped. */
+.counters {
+  position: absolute;
+  top: 60px;
+  left: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 3px;
+  width: 100%;
+}
+
+/* The earthbend symbol. */
+.counters img {
+  width: 60px;
+  height: 60px;
+  filter: drop-shadow(0 0 1px #ffd24a) drop-shadow(0 0 3px #ffc61a);
+}
+
+/* How many there are goes beside the oval, outlined so it stands out on any art. */
+.counters div {
+  display: flex;
+  gap: 3px;
+  align-items: center;
+  color: #ffd84a;
+  font: bold 20px/20px system-ui, sans-serif;
+  -webkit-text-stroke: 5px #000;
+  paint-order: stroke fill;
+}
+
+.counter-name {
+  padding: 2px 7px;
+  border: 2px solid #fff;
+  border-radius: 999px;
+  box-shadow: 0 0 0 1px #000;
+  background: #1f2a5c;
+  color: #fff;
+  font: bold 13px/16px system-ui, sans-serif;
+  -webkit-text-stroke: 0;
+}
+
+/* Soulbond: asks which creature to pair, and marks the ones that can be. */
+#pairing,
+#picking {
+  position: absolute;
+  top: 10px;
+  left: 330px;
+  z-index: 999997; /* above every card */
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: center;
+  width: 620px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel-clear);
+  color: var(--text);
+  font: bold 15px/20px system-ui, sans-serif;
+}
+
+#pairing[hidden],
+#picking[hidden] {
+  display: none;
+}
+
+#pairing button,
+#picking button {
+  flex: none;
+  padding: 6px 10px;
+}
+
+.card.can-pair .card-side {
+  box-shadow: 0 0 0 4px #ff9de2, 0 0 22px 8px #ff9de2;
+}
+
+.card.can-pick .card-side {
+  box-shadow: 0 0 0 4px var(--accent), 0 0 22px 8px var(--accent);
+}
+
+/* Who a creature is paired with. Stays upright when its card is tapped. */
+.pair {
+  position: absolute;
+  bottom: 28px;
+  left: 3px;
+  width: 120px;
+  padding: 3px 4px;
+  border-radius: 6px;
+  box-sizing: border-box;
+  background: rgb(110 25 85 / 92%);
+  color: #fff;
+  font: bold 12px/15px system-ui, sans-serif;
+  text-align: center;
+  white-space: pre-line;
+}
+
+/* The cards Agatha's Soul Cauldron has exiled. */
+.exiled-with {
+  position: absolute;
+  bottom: 28px;
+  left: 3px;
+  width: 120px;
+  max-height: 98px;
+  padding: 3px 4px;
+  overflow: hidden;
+  border-radius: 6px;
+  box-sizing: border-box;
+  background: rgb(23 24 29 / 90%);
+  color: #fff;
+  font: bold 12px/15px system-ui, sans-serif;
+  text-align: center;
+  white-space: pre-line;
+}
+
+/* Mana with limits on its use, under the card that made it. */
+.floating-mana {
+  position: absolute;
+  z-index: 999990; /* above every card */
+  display: flex;
+  gap: 4px;
+  height: 40px;
+  padding: 4px;
+  border-radius: 20px;
+  background: rgb(23 24 29 / 80%);
+  transform: translateX(-50%);
+}
+
+.floating-mana .mana-count {
+  width: 32px;
+  height: 32px;
+  font-size: 20px;
+  line-height: 32px;
+  cursor: pointer;
+  user-select: none;
+}
+
+/* Extra mana, above the card that added it. app.js removes it once it has faded. */
+.mana-note {
+  position: absolute;
+  z-index: 999996; /* above every card */
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: rgb(23 24 29 / 88%);
+  color: #ffd84a;
+  font: bold 20px/24px system-ui, sans-serif;
+  text-align: center;
+  white-space: pre;
+  pointer-events: none;
+  animation: mana-note 2.5s ease-out forwards;
+}
+
+@keyframes mana-note {
+  from { opacity: 1; transform: translate(-50%, 0); }
+  50% { opacity: 1; }
+  to { opacity: 0; transform: translate(-50%, -45px); }
+}
+
+#hand-backs .back {
+  position: absolute;
+  top: 676px;
+  left: 577px;
+  transform-origin: 50% 900px; /* a point far below, so the fan curves gently */
+  pointer-events: none;
+}
+
+#hand-count {
+  position: absolute;
+  top: 648px;
+  left: 440px;
+  z-index: 999990; /* above every card */
+  width: 400px;
+  margin: 0;
+  color: #fff;
+  font: bold 15px/22px system-ui, sans-serif;
+  text-align: center;
+  text-shadow: 0 0 3px #000, 0 0 3px #000, 0 0 3px #000;
+  pointer-events: none;
+}
+
+#setup,
+#mulligan {
+  position: absolute;
+  top: 290px;
+  left: 440px;
+  z-index: 999997;
+  width: 400px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel-clear);
+  color: var(--text);
+  font: 16px/22px system-ui, sans-serif;
+  text-align: center;
+}
+
+/* Higher up, to leave room for the cards being put on the bottom. */
+#mulligan {
+  top: 140px;
+}
+
+#setup p,
+#mulligan p {
+  margin: 0 0 12px;
+}
+
+#setup button,
+#mulligan button {
+  margin: 0 4px;
+  padding: 8px 20px;
+  font-size: 16px;
+}
+
+.zone-label {
+  position: absolute;
+  top: 178px;
+  left: 0;
+  width: 100%;
+  color: #fff;
+  font: 14px/16px system-ui, sans-serif;
+  text-align: center;
+  text-shadow: 0 0 3px #000, 0 0 3px #000; /* readable on light playmats */
+}
+
+/* A dragged card would go to this zone if dropped now. */
+.zone.drop-target {
+  outline: 6px solid var(--accent);
+}
+
+/* Temporary card backs used by the shuffle animation. */
+.shuffle-card {
+  position: absolute;
+  z-index: 999999;
+  pointer-events: none;
+}
+
+#search-notice {
+  position: absolute;
+  top: 60px;
+  left: 430px;
+  z-index: 999998; /* above every card */
+  width: 420px;
+  height: 320px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgb(23 24 29 / 85%);
+  pointer-events: none;
+  animation: pick-up 0.35s ease-out;
+}
+
+/* Starts at the library's spot, as if the pile is being picked up. */
+@keyframes pick-up {
+  from {
+    transform: translate(var(--from-x), var(--from-y)) scale(0.3);
+  }
+}
+
+#search-fan .back {
+  position: absolute;
+  top: 50px;
+  left: 147px;
+  transform-origin: 50% 130%;
+}
+
+/* Face-down cards in a pile, like those going under the library. */
+.card-stack {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 999989; /* above every card */
+  width: 126px;
+  height: 176px;
+  pointer-events: none;
+}
+
+.card-stack .back {
+  position: absolute;
+  inset: 0;
+}
+
+#bottom-area {
+  z-index: 999989;
+  background: rgb(0 0 0 / 45%);
+  pointer-events: none;
+}
+
+/* What's waiting to resolve, with the next one largest. */
+#stack {
+  position: absolute;
+  top: 62px;
+  left: 790px;
+  z-index: 999995; /* above every card */
+  width: 330px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel-clear);
+  color: var(--text);
+  font: 16px/20px system-ui, sans-serif;
+  cursor: move;
+  touch-action: none;
+}
+
+#stack p {
+  margin: 0;
+  font-weight: bold;
+}
+
+.stack-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 6px;
+}
+
+/* Only the art, as the name is beside it. */
+.stack-row img {
+  width: 54px;
+  height: 40px;
+  border-radius: 4px;
+  object-fit: cover;
+  object-position: 50% 22%;
+}
+
+.stack-next img {
+  width: 126px;
+  height: 176px;
+}
+
+.stack-order {
+  min-width: 24px;
+  color: #ffd84a;
+  font-weight: bold;
+  text-align: center;
+}
+
+.stack-details {
+  flex: 1;
+  min-width: 0;
+}
+
+.stack-details strong {
+  display: block;
+}
+
+.stack-player {
+  display: inline-block;
+  padding: 0 8px;
+  border-radius: 10px;
+  color: #000;
+  font-weight: bold;
+}
+
+/* How many cards are in a pile, on top of them. */
+.stack-number {
+  position: absolute;
+  top: 58px;
+  left: 0;
+  width: 100%;
+  color: #fff;
+  font: bold 60px/60px system-ui, sans-serif;
+  text-align: center;
+  -webkit-text-stroke: 8px #000;
+  paint-order: stroke fill;
+}
+
+#search-fan .stack-number {
+  top: 108px;
+}
+
+#search-notice p,
+#announcement {
+  position: absolute;
+  bottom: 40px;
+  width: 100%;
+  margin: 0;
+  color: var(--text);
+  font: bold 26px/32px system-ui, sans-serif;
+  text-align: center;
+}
+
+#search-notice #search-detail {
+  bottom: 12px;
+  overflow: hidden;
+  padding: 0 12px;
+  font: 16px/22px system-ui, sans-serif;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#announcement {
+  top: 60px;
+  bottom: auto;
+  left: 390px;
+  z-index: 999998; /* above every card */
+  width: 500px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgb(23 24 29 / 88%);
+  pointer-events: none;
+}
+
+/* A tutored card, until it is revealed or put in the hand. */
+.card.tutored {
+  box-shadow: 0 0 0 2px #000, 0 0 0 6px #ffd84a, 0 0 24px 8px #ffd84a;
+}
+
+.reveal,
+.attach {
+  position: absolute;
+  bottom: 12px;
+  left: 23px;
+  width: 80px;
+  padding: 6px 0;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+#open-hand {
+  position: absolute;
+  top: 10px;
+  left: 620px;
+  z-index: 1000000; /* above every card */
+  width: 200px;
+  padding: 10px;
+}
+
+/* What an enter ability does, when the app leaves it to the player. Click to close. */
+.reminder {
+  position: absolute;
+  z-index: 999996; /* above every card, below questions */
+  box-sizing: border-box;
+  width: 240px;
+  padding: 8px 10px;
+  border: 1px solid var(--accent);
+  border-radius: 10px;
+  background: var(--panel-clear);
+  color: var(--text);
+  font: 14px/18px system-ui, sans-serif;
+  cursor: pointer;
+}
+
+.reminder p {
+  margin: 4px 0 0;
+}
