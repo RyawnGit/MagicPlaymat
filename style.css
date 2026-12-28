@@ -495,6 +495,22 @@ body {
   height: 176px;
 }
 
+/* Smaller for your own triggers, which come up often. */
+#stack.compact {
+  width: 270px;
+}
+
+.compact .stack-next img {
+  width: 54px;
+  height: 40px;
+}
+
+.stack-buttons {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+
 .stack-order {
   min-width: 24px;
   color: #ffd84a;

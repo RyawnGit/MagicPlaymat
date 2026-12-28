@@ -1,8 +1,9 @@
-// The stack: a list of spells, triggers and abilities waiting to resolve, built by
-// hand from a panel in the hand window once it's needed. Your own triggers are added by
-// themselves when several happen at once, and do what they say when they resolve (see
-// triggers.js). Anything else only keeps track of the order. The playmat shows it to
-// everyone. Uses functions from app.js, deck.js, enter.js and inspect.js.
+// The stack: a list of spells, triggers and abilities waiting to resolve, shown on the
+// playmat. Your own spells and triggers are added by themselves when casting triggers
+// something, or several things trigger at once. They're ordered and resolved on the
+// playmat, and do what they say then (see triggers.js). Anything else is added by hand from
+// a panel in the hand window, and only keeps track of the order.
+// Uses functions from app.js, deck.js, enter.js and inspect.js.
 
 const PLAYERS_KEY = 'playmat-players'; // the names given to the players
 const DEFAULT_PLAYERS = ['Me', 'Player 2', 'Player 3', 'Player 4'];
@@ -26,8 +27,6 @@ const commonImages = new Map(); // name -> picture, loaded when the panel first 
 // does what it says, and triggers have text and batch: which ones happened together.
 let stack = [];
 let updateStackPanel = () => {}; // set each time the hand window opens
-let showStackPanel = () => {}; // so is this. It opens the panel with true, or closes it
-let openedItself = false; // so the panel closes itself too, once the stack is empty
 let resolvingAll = false;
 
 // ---------- The stack itself ----------
@@ -53,18 +52,12 @@ function setStack(items) {
   stack = items;
   showStack();
   updateStackPanel();
-  if (stack.length || !openedItself) return;
-  openedItself = false;
-  showStackPanel(false);
 }
 
-// Adds your own triggers, and opens the panel for them. New ones with an order to choose
-// stop "Resolve all".
+// Adds your own spells and triggers. New ones with an order to choose stop "Resolve all".
 function addWaiting(items, hasOrder) {
   if (hasOrder) resolvingAll = false;
   setStack([...stack, ...items]);
-  openedItself = true;
-  showStackPanel(true);
 }
 
 function addToStack(name, image, kind, player) {
@@ -147,7 +140,14 @@ function createPart(doc, tag, className, text = '') {
   return el;
 }
 
-function createStackRow({ item, count, first }, isNext) {
+function createUpButton(index) {
+  const button = createButton('\u2191', () => moveUpStack(index));
+  button.title = 'Move up, to resolve sooner';
+  return button;
+}
+
+function createStackRow({ item, count, first }, i, groups) {
+  const isNext = i === 0;
   const row = createPart(document, 'div', isNext ? 'stack-row stack-next' : 'stack-row');
   const order = count > 1 ? `${first}\u2013${first + count - 1}` : String(first);
   row.append(createPart(document, 'span', 'stack-order', order));
@@ -167,6 +167,8 @@ function createStackRow({ item, count, first }, isNext) {
     ` ${item.kind}`
   );
   row.append(details);
+  if (item.text) row.title = item.text;
+  if (item.run && !isNext && canSwap(groups[i - 1].item, item)) row.append(createUpButton(i));
   return row;
 }
 
@@ -174,11 +176,16 @@ function showStack() {
   const groups = stackGroups();
   const shown = groups.slice(0, MAX_STACK_ROWS + 1);
   const hidden = groups.slice(shown.length).reduce((sum, { count }) => sum + count, 0);
+  const isMine = Boolean(stack.at(-1)?.run); // only your own can be resolved from the playmat
+  const buttons = createPart(document, 'div', 'stack-buttons');
+  if (isMine) buttons.append(createButton('Resolve', resolveTop), createButton('Resolve all', resolveAll));
+  stackBox.classList.toggle('compact', isMine);
   stackBox.hidden = !stack.length;
   stackBox.replaceChildren(
     createPart(document, 'p', '', `Stack: ${stack.length} \u00b7 top resolves first`),
-    ...shown.map((group, i) => createStackRow(group, i === 0)),
-    ...(hidden ? [createPart(document, 'p', '', `and ${hidden} more below`)] : [])
+    ...shown.map((group, i) => createStackRow(group, i, shown)),
+    ...(hidden ? [createPart(document, 'p', '', `and ${hidden} more below`)] : []),
+    ...(isMine ? [buttons] : [])
   );
   keepStackInside();
 }
@@ -193,7 +200,7 @@ function keepStackInside() {
 let stackDrag = null;
 
 stackBox.addEventListener('pointerdown', (e) => {
-  if (e.button !== 0) return;
+  if (e.button !== 0 || e.target.closest('button')) return;
   stackDrag = { x: e.pageX - stackBox.offsetLeft, y: e.pageY - stackBox.offsetTop };
   stackBox.setPointerCapture(e.pointerId);
 });
@@ -280,9 +287,9 @@ function setUpStack(find) {
         `${first}. ${item.name}${count > 1 ? ` \u00d7${count}` : ''} \u00b7 ${players[item.player]}`);
       label.style.color = PLAYER_COLORS[item.player];
       if (item.text) label.append(createPart(doc, 'small', '', shorten(item.text, 90)));
-      const up = createButton('\u2191', () => moveUpStack(i));
+      const up = createUpButton(i);
       up.disabled = i === 0 || !canSwap(groups[i - 1].item, item);
-      up.title = up.disabled ? 'Only triggers that happened at the same time can swap' : 'Move up, to resolve sooner';
+      if (up.disabled) up.title = 'Only triggers that happened at the same time can swap';
       const remove = createButton('Remove', () => removeFromStack(item));
       remove.title = 'Countered, or added by mistake';
       row.append(label, up, remove);
@@ -316,16 +323,11 @@ function setUpStack(find) {
     setStack([]);
     announce('Stack cleared');
   });
-  showStackPanel = (isShown) => {
-    find('stack-panel').hidden = !isShown;
-    if (!isShown) return;
-    updateStackPanel();
-    loadCommonTriggers();
-  };
   find('open-stack').addEventListener('click', () => {
-    openedItself = false;
-    showStackPanel(true);
+    updateStackPanel();
+    find('stack-panel').hidden = false;
+    loadCommonTriggers();
   });
-  find('close-stack').addEventListener('click', () => showStackPanel(false));
+  find('close-stack').addEventListener('click', () => { find('stack-panel').hidden = true; });
   updateStackPanel();
 }

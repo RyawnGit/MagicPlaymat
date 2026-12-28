@@ -85,7 +85,7 @@ function queueTrigger(card, text, run) {
 }
 
 // Starts what has just triggered, or puts it on the stack if there's an order to choose.
-// spellItem goes under them, for a spell that has to wait for what casting it triggered.
+// spellItem is a spell that was just cast. It always goes on the stack, under its triggers.
 // Returns whether they're waiting on the stack.
 function placeTriggers(spellItem = null) {
   const batch = together;
@@ -93,7 +93,7 @@ function placeTriggers(spellItem = null) {
   if (!batch.length) return false;
   const [first] = batch;
   const hasOrder = batch.some(({ card, text }) => card !== first.card || text !== first.text);
-  if (!handWindow || (!hasOrder && !stack.some(({ run }) => run))) {
+  if (!spellItem && !hasOrder && !stack.some(({ run }) => run)) {
     batch.forEach(({ run }) => run());
     return false;
   }
