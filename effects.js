@@ -357,6 +357,7 @@ function resolveSpell(card, spell) {
       .map(({ line }) => line.match(/^when you cast this spell,(.*)$/i)?.[1]).find((text) => text && searchStyle(text));
     if (castTrigger) offerSearch(card, searchStyle(castTrigger));
     useEnterAbilities(card);
+    triggerOnEnter([card]); // see triggers.js
     return;
   }
   const graveyardCount = cards.filter((other) => other.pile === 'graveyard').length;

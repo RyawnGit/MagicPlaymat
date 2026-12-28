@@ -306,6 +306,7 @@ function activateAbility(card, fullAbility) {
       else if (BLINKS_ITSELF.test(ability.text)) blinkCard(card);
       else if (readSearchRule(ability.text)) searchWith(card);
       else if (drawRule) offerDraw(card, drawRule, `${message}. Drew`);
+      offerDamage(card, ability.text); // see triggers.js
     };
     if (ability.isMana) chooseMana(card, `${card.name}: which mana?`, ability.options, null, finish);
     else finish({});

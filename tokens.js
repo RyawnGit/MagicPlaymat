@@ -284,7 +284,7 @@ function openTokenMenu(card) {
     tokenActions.append(createButton(`Turn back into ${card.original.name}`, () => turnBack(card)));
   }
 
-  tokenActions.append(...pairButtons(card));
+  tokenActions.append(...pairButtons(card), ...damageButtons(card));
 
   showAbilities(card);
   placeMenu(tokenMenu, card);

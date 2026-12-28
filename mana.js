@@ -141,6 +141,8 @@ function readTapAbilities(text, card, commanderColors, colorsInPlay, board) {
       // An effect that adds a counter first changes the amount, so that one asks.
       const count = /^put\b/i.test(effect) ? 0 : countOwnCounters(phrase, card);
       for (const { mana, variable, combination } of readManaPhrase(phrase, commanderColors)) {
+        // Chrome Mox only adds the colours of the card it exiled (see exiled.js).
+        if (EXILED_COLORS.test(phrase) && !isExiledColor(card, mana)) continue;
         const counted = variable && !count ? countAmount(phrase, card, Object.keys(mana)[0], board) : null;
         if (count || (counted && !counted.isGuess)) {
           const total = combineMana({}, mana, count || counted.amount);

@@ -39,15 +39,18 @@ async function whenFree(card, run) {
 
 // ---------- Reminders ----------
 
-const reminders = new Map(); // card -> its reminder
+const reminders = new Map(); // card -> { note, text, times }
 
-// Shows a trigger's text over its card for a while. Clicking it closes it.
+// Shows a trigger's text over its card for a while. Clicking it closes it. If the same one
+// is still showing, it says how many times it triggered.
 function showReminder(card, text) {
-  reminders.get(card)?.remove();
+  const previous = reminders.get(card);
+  const times = previous?.text === text ? previous.times + 1 : 1;
+  previous?.note.remove();
   const note = document.createElement('div');
   note.className = 'reminder';
   const title = document.createElement('strong');
-  title.textContent = card.name;
+  title.textContent = card.name + (times > 1 ? ` \u00d7${times}` : '');
   const words = document.createElement('p');
   showWithSymbols(words, text);
   note.append(title, words);
@@ -55,11 +58,11 @@ function showReminder(card, text) {
   note.style.top = `${clamp(card.y + 30, 60, 520)}px`;
   const close = () => {
     note.remove();
-    if (reminders.get(card) === note) reminders.delete(card);
+    if (reminders.get(card)?.note === note) reminders.delete(card);
   };
   note.addEventListener('click', close);
   setTimeout(close, REMINDER_MS);
-  reminders.set(card, note);
+  reminders.set(card, { note, text, times });
   playmat.append(note);
 }
 
@@ -116,7 +119,8 @@ function cardsInPlay(subject, source, isOther) {
     && (!isClear || isOneOf(card, subjectWords(subject).join(' '), source)));
 }
 
-function readCounters(text, card, name) {
+// it is the card that words like "it" and "that creature" mean, for triggers.js.
+function readCounters(text, card, name, it = card) {
   const match = text.match(/\bput (a number of|\w+) (?:additional )?((?:first|double) strike|\S+) counters? on ([^.,;]+)([^.;]*)/i);
   if (!match || !COUNTER_NAMES.includes(match[2].toLowerCase())) return null;
   const [part, word, counterName, place, rest] = match;
@@ -127,9 +131,11 @@ function readCounters(text, card, name) {
     run: () => withAmount(card, `how many ${counter} counters?`, readAmount(word, `${place}${rest}`, card), run),
   });
 
-  const isSelf = /^this \w+/i.test(place) || place.toLowerCase().startsWith(name.split(',')[0].toLowerCase())
-    || (/^(?:it|him|her)\b/i.test(place) && !/\btarget\b/i.test(text.slice(0, match.index)));
+  const isSelf = /^this \w+/i.test(place) || place.toLowerCase().startsWith(name.split(',')[0].toLowerCase());
   if (isSelf) return add((amount) => changeCounters(card, counter, amount));
+  const isIt = (/^(?:it|him|her)\b/i.test(place) || (it !== card && /^that (?:creature|permanent|token|land|artifact)\b/i.test(place)))
+    && !/\btarget\b/i.test(text.slice(0, match.index));
+  if (isIt) return add((amount) => { if (cards.includes(it)) changeCounters(it, counter, amount); });
   if (/\bopponent|\bdon't control/i.test(place)) return null; // the app can't see those
 
   const each = place.match(/^each (other )?(.+?) you control/i);
@@ -356,7 +362,7 @@ function readEnterTriggers(lines, name) {
 
 // Everything the app can do for this text, in order. Searches and looks cover the
 // rest of the text too.
-function readEnterActions(fullText, card, name) {
+function readEnterActions(fullText, card, name, it) {
   const text = fullText.replace(/"[^"]*"/g, '');
   const style = searchStyle(text);
   if (style) return [{ start: 0, part: text, isAsked: style === 'ask', run: () => searchWith(card) }];
@@ -371,18 +377,21 @@ function readEnterActions(fullText, card, name) {
     }];
   }
   return [readDraw, readCounters, readEarthbend, readUntap, readReturn, readMana, readTokens]
-    .map((read) => read(text, card, name)).filter(Boolean)
+    .map((read) => read(text, card, name, it)).filter(Boolean)
     .sort((a, b) => a.start - b.start);
 }
 
 // Words that mean something still has to be done by hand.
 const LEFT_TO_DO = /\b(?:add|amass|copy|counters?|create|damage|destroy|discard|draws?|each|exchange|exile|fights?|gains?|gets?|loses?|mills?|opponents?|put|return|reveal|sacrifice|taps?|target|tokens?|win)\b/i;
 
-function useEnterText(card, text, name) {
-  const actions = readEnterActions(text, card, name);
+function useEnterText(card, text, name, it = card) {
+  const actions = readEnterActions(text, card, name, it);
   const left = actions.reduce((rest, { part }) => rest.replace(part, ''), text.replace(/"[^"]*"/g, ''));
   if (!actions.length || LEFT_TO_DO.test(left)) showReminder(card, capitalize(text));
-  if (!actions.length) return;
+  if (!actions.length) {
+    offerDamage(card, text, it); // for cards like Curiosity, see triggers.js
+    return;
+  }
 
   const runAll = () => actions.forEach(({ run }) => whenFree(card, run));
   // Asks first if it's optional or depends on something. Choosing a target can be
@@ -390,9 +399,11 @@ function useEnterText(card, text, name) {
   const before = text.slice(0, actions[0].start);
   const isAsked = actions[0].isAsked ?? (/\bif\b/i.test(before)
     || (/\bmay $/i.test(before) && !/^(?:tap|untap|return)\b/i.test(text.slice(actions[0].start)))
-    || /\bmay (?=\S)/i.test(before));
+    || /\bmay (?=\S)/i.test(before)
+    || /^ (?:if|unless)\b/i.test(text.slice(actions[0].start + actions[0].part.length)));
   if (!isAsked) runAll();
   else whenFree(card, () => showPrompt(card, `${card.name}: ${shorten(text, 160)}`, [{ label: 'Do it', run: runAll }]));
+  offerDamage(card, text, it);
 }
 
 // Counters a card enters with, like Wishclaw Talisman's.
@@ -405,11 +416,27 @@ function addEnterCounters(card, line, name) {
     (amount) => changeCounters(card, counter, amount)));
 }
 
+// Does what a trigger says after its first comma, with any choices listed below it.
+function useTriggerText(card, text, modes, name, it = card) {
+  const imprintKind = readImprint(card, text); // see exiled.js
+  if (imprintKind !== null) {
+    whenFree(card, () => askToImprint(card, imprintKind));
+  } else if (/\bexchange control of this \w+ and\b/i.test(text)) {
+    whenFree(card, () => findTheirCard(card)); // the T menu has the swap button
+  } else if (modes.length && /^choose (?:up to )?one \u2014$/i.test(text)) {
+    whenFree(card, () => showPrompt(card, `${card.name}: choose one`, modes.map((mode) => {
+      const words = mode.replace(/^\u2022 /, '');
+      return { label: shorten(words, ANSWER_LENGTH), run: () => useEnterText(card, words, name, it) };
+    })));
+  } else if (modes.length) showReminder(card, [capitalize(text), ...modes].join(' '));
+  else useEnterText(card, text, name, it);
+}
+
 // Runs for every card that enters the battlefield, however it got there.
 function useEnterAbilities(card) {
   const face = currentFace(card);
   if (!face || !isOnBattlefield(card)) return;
-  const name = card.name.split(' // ')[card.flipped ? 1 : 0] ?? card.name;
+  const name = shownName(card); // see triggers.js
   const lines = face.text.replace(/\([^)]*\)/g, '').split('\n').map((line) => line.trim());
 
   const clone = lines.map(readClone).find(Boolean);
@@ -424,15 +451,6 @@ function useEnterAbilities(card) {
   makeExtraCopies(card); // see extras.js
   for (const { text: fullText, modes } of readEnterTriggers(lines, name)) {
     const text = applyCastConditions(fullText, card);
-    if (!text) continue;
-    if (/\bexchange control of this \w+ and\b/i.test(text)) {
-      whenFree(card, () => findTheirCard(card)); // the T menu has the swap button
-    } else if (modes.length && /^choose (?:up to )?one \u2014$/i.test(text)) {
-      whenFree(card, () => showPrompt(card, `${card.name}: choose one`, modes.map((mode) => {
-        const words = mode.replace(/^\u2022 /, '');
-        return { label: shorten(words, ANSWER_LENGTH), run: () => useEnterText(card, words, name) };
-      })));
-    } else if (modes.length) showReminder(card, [capitalize(text), ...modes].join(' '));
-    else useEnterText(card, text, name);
+    if (text) useTriggerText(card, text, modes, name);
   }
 }

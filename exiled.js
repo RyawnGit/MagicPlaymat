@@ -1,4 +1,5 @@
-// Cards that exile others and share their abilities, like Agatha's Soul Cauldron. A card
+// Cards that exile others and share their abilities, like Agatha's Soul Cauldron, or use
+// their colours, like Chrome Mox. A card
 // it exiled goes to the exile pile with exiledWith set to it, and the playmat lists them
 // on it. Uses functions from app.js, abilities.js, enter.js, mana.js, tokens.js and untap.js.
 
@@ -110,6 +111,47 @@ function exileButtons(source, data) {
   const ability = isOnBattlefield(source) && readExileAbility(source);
   if (!ability || !fitsExileKind(data, ability.kind)) return [];
   return [createButton(`Exile it with ${source.name}`, () => exileTheirs(source, data))];
+}
+
+// ---------- Imprint ----------
+
+// Cards like Chrome Mox: "you may exile a nonartifact, nonland card from your hand", then
+// "{T}: Add one mana of any of the exiled card's colors."
+const IMPRINTS_CARD = /^you may exile an? (.*?)card from your hand\b/i;
+const EXILED_COLORS = /\bof the exiled card's colors?\b/i;
+
+let imprinting = null; // while its question is open: { source, kind }
+
+// Which cards can be imprinted, like "nonartifact nonland ", or null if it doesn't imprint
+// for colours. Both words must fit, so the comma is left out.
+function readImprint(source, text) {
+  const match = text.match(IMPRINTS_CARD);
+  return match && linesOf(source).some((line) => EXILED_COLORS.test(line))
+    ? match[1].replace(/,\s*/g, ' ') : null;
+}
+
+// The hand is private, so the playmat can't list it. The card is dragged to exile instead.
+function askToImprint(source, kind) {
+  showPrompt(source, `${source.name}: drag a ${kind}card from your hand to exile`, []);
+  imprinting = { source, kind };
+}
+
+// Runs when a card goes from the hand to exile. It's only linked while the question is open.
+function imprintCard(card) {
+  if (!imprinting || imprinting.source !== promptCard) return;
+  const { source, kind } = imprinting;
+  if (!fitsExileKind(card.data, kind)) return;
+  imprinting = null;
+  closePrompt(source);
+  card.exiledWith = source;
+  showExiled(source);
+  announce(`${source.name} exiled ${card.name}`);
+}
+
+// Whether mana like { G: 1 } is one of the colours of a card this one exiled.
+function isExiledColor(source, mana) {
+  return exiledCards(source).some(({ data }) =>
+    Object.keys(mana).every((color) => data.colors?.includes(color)));
 }
 
 // ---------- Leaving ----------

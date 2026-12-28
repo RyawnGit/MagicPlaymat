@@ -115,6 +115,7 @@ function cardsEntered(entered, isBeingCast = false, castFrom = null) {
       if (!castFrom) card.extraCosts = {};
       useEnterAbilities(card);
     });
+    triggerOnEnter(entered); // cards already in play, see triggers.js
   }
   const newCreatures = entered.filter((card) => partnersFor(card).length);
   if (!newCreatures.length) return;

@@ -599,8 +599,9 @@ function useTappedCard(card) {
   const justTap = canAttack || canSacrifice || (hasCost && !options.length)
     ? { label: canAttack ? 'Attack / just tap' : 'Just tap', run: () => {} } : null;
 
-  // Like Arbor Elf or Agatha's Soul Cauldron
-  const canChoose = abilities.some(({ text }) => readUntapRule(text, card) || isExileAbility(card, text));
+  // Like Arbor Elf, Agatha's Soul Cauldron, or a pinger with Curiosity
+  const canChoose = abilities.some(({ text }) => readUntapRule(text, card) || isExileAbility(card, text)
+    || hasDamageTriggers(card, text));
   if (!options.length && !canSacrifice && !hasCost && !canChoose) {
     if (abilities.length && /\bLand\b/.test(typeLine)) {
       activateAbility(card, { ...abilities[0], text: abilities.map((ability) => ability.text).join('\n') });
@@ -961,12 +962,14 @@ function dropCard(card, target) {
     putOnLibrary(card);
     return;
   }
-  // The library's top card can go to the hand, graveyard or exile, but not
-  // onto the open playmat.
-  if (card.inLibrary && target.zone !== 'hand' && !pile) return;
+  // The library's top card can go to the hand, graveyard or exile. It only goes
+  // onto the open playmat to be revealed, by holding Ctrl.
+  const isRevealed = card.inLibrary && target.zone !== 'hand' && !pile;
+  if (isRevealed && !card.drag?.withCtrl) return;
 
   const cameFromLibrary = card.inLibrary;
   const cameFromHand = card.zone === 'hand';
+  const wasInHand = cameFromHand || card.handDown;
   if (pile !== card.pile || target.zone !== card.zone) clearCounters(card);
   Object.assign(card, target, pile ? pileSpot(card, pile) : {});
   card.pile = pile;
@@ -981,6 +984,12 @@ function dropCard(card, target) {
     card.notEntered = false;
   }
   if (cameFromLibrary) removeTopCard();
+  if (isRevealed) {
+    card.notEntered = true; // it's only being shown, until it's moved again
+    reveal(card);
+    announce(`Revealed ${card.name} from the top of the library`);
+  }
+  if (wasInHand && pile === 'exile') imprintCard(card); // for Chrome Mox, see exiled.js
 }
 
 function addElement(card, zone) {
@@ -1030,7 +1039,7 @@ function addElement(card, zone) {
       offsetX: e.pageX - card.x,
       offsetY: e.pageY - card.y,
       moved: false,
-      withoutCasting: e.ctrlKey,
+      withCtrl: e.ctrlKey, // moves a card without casting it, or reveals the library's top card
     };
     el.setPointerCapture(e.pointerId);
     el.classList.add('dragging');
@@ -1058,11 +1067,12 @@ function addElement(card, zone) {
 
   el.addEventListener('pointerup', (e) => {
     if (e.pointerId !== card.drag?.pointerId) return;
+    if (e.ctrlKey) card.drag.withCtrl = true; // Ctrl can be pressed during the drag too
     // Playing a card from the hand or command zone casts it, unless Ctrl is held.
     const isCommander = card.pile === 'command';
     const wasInPlay = (isOnBattlefield(card) && !card.notEntered) || card.given;
     const canCast = card.drag.moved && (card.zone === 'hand' || isCommander)
-      && !card.drag.withoutCasting && !e.ctrlKey;
+      && !card.drag.withCtrl;
     const wasMoved = card.drag.moved;
     if (wasMoved) dropCard(card, dropTarget(card, e));
     else if (card.zone === 'hand') {
@@ -1108,7 +1118,7 @@ function createCard(data, zone, x, y, options = {}) {
     tappedZ: null, // used instead of z while tapped, after straightening the board
     faceDown: false,
     tutored: false,
-    notEntered: false, // tutored, so it only enters the battlefield once it's moved there
+    notEntered: false, // tutored or revealed, so it only enters the battlefield once it's moved there
     castFrom: null, // 'hand', 'command' or 'library' if it was cast
     extraCosts: {}, // paid while casting it, like { kicker: 1 }
     castX: null, // the X chosen while casting it
