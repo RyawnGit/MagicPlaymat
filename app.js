@@ -997,6 +997,7 @@ function dropCard(card, target) {
     announce(`Revealed ${card.name} from the top of the library`);
   }
   if (wasInHand && pile === 'exile') imprintCard(card); // for Chrome Mox, see exiled.js
+  if (!pile && card.zone === 'playmat' && !isRevealed) attachWhereDropped(card); // see attach.js
 }
 
 function addElement(card, zone) {

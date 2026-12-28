@@ -24,7 +24,8 @@ const commonImages = new Map(); // name -> picture, loaded when the panel first 
 
 // Each is { name, image, kind, player }. The last one is on top, so it resolves
 // first. player is a position in players. Ones added by triggers.js also have run, which
-// does what it says, and triggers have text and batch: which ones happened together.
+// does what it says. Triggers have text and batch: which ones happened together. Spells
+// have spellCard, the card being cast.
 let stack = [];
 let updateStackPanel = () => {}; // set each time the hand window opens
 let resolvingAll = false;
@@ -36,14 +37,15 @@ function isSameOnStack(a, b) {
     && a.text === b.text && a.batch === b.batch;
 }
 
-// From the top down, with neighbours that are the same counted together. first is
-// where the group starts in the order things resolve.
+// From the top down, with neighbours that are the same counted together. first is the
+// group's lowest number, counting up from 1 at the bottom of the stack.
 function stackGroups() {
   const groups = [];
   [...stack].reverse().forEach((item, i) => {
     const last = groups.at(-1);
-    if (last && isSameOnStack(last.item, item)) last.count += 1;
-    else groups.push({ item, count: 1, first: i + 1 });
+    const first = stack.length - i;
+    if (last && isSameOnStack(last.item, item)) Object.assign(last, { count: last.count + 1, first });
+    else groups.push({ item, count: 1, first });
   });
   return groups;
 }
@@ -86,7 +88,8 @@ function resolveTop() {
 async function resolveAll() {
   if (resolvingAll) return;
   resolvingAll = true;
-  while (resolvingAll && stack.at(-1)?.run) {
+  // The last one's questions can add more, like how many times Curiosity triggers.
+  while (resolvingAll && (stack.at(-1)?.run || isBusy() || isWaiting)) {
     if (!isBusy() && !isWaiting) resolveTop();
     await new Promise((resolve) => setTimeout(resolve, WAIT_MS));
   }

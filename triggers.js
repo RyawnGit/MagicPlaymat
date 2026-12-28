@@ -20,9 +20,10 @@ function shownName(card) {
 }
 
 // Every line in play matching the pattern, as { watcher, line, match, modes }. A card that's
-// only been revealed isn't in play yet.
+// only been revealed, or is still a spell on the stack, isn't in play yet.
 function findTriggers(pattern) {
-  return cards.filter((card) => isOnBattlefield(card) && !card.notEntered && currentFace(card)).flatMap((watcher) => {
+  return cards.filter((card) => isOnBattlefield(card) && !card.notEntered && currentFace(card)
+    && !stack.some((item) => item.spellCard === card)).flatMap((watcher) => {
     const lines = [...linesOf(watcher), ...pairedAbilities(watcher)]
       .map((line) => line.replace(/\([^)]*\)/g, '').trim());
     return lines.flatMap((line, i) => {
@@ -86,14 +87,14 @@ function queueTrigger(card, text, run) {
 
 // Starts what has just triggered, or puts it on the stack if there's an order to choose.
 // spellItem is a spell that was just cast. It always goes on the stack, under its triggers.
-// Returns whether they're waiting on the stack.
-function placeTriggers(spellItem = null) {
+// So do triggers from damage, with alwaysWait. Returns whether they're waiting on the stack.
+function placeTriggers(spellItem = null, alwaysWait = Boolean(spellItem)) {
   const batch = together;
   together = [];
   if (!batch.length) return false;
   const [first] = batch;
   const hasOrder = batch.some(({ card, text }) => card !== first.card || text !== first.text);
-  if (!spellItem && !hasOrder && !stack.some(({ run }) => run)) {
+  if (!alwaysWait && !hasOrder && !stack.some(({ run }) => run)) {
     batch.forEach(({ run }) => run());
     return false;
   }
@@ -113,7 +114,7 @@ function stackItem(card, name, kind) {
 function resolveAfterTriggers(card, spell) {
   triggerOnCast(card, spell);
   const run = () => resolveSpell(card, spell); // see effects.js
-  if (!placeTriggers({ ...stackItem(card, spell.name, 'Spell'), run })) run();
+  if (!placeTriggers({ ...stackItem(card, spell.name, 'Spell'), spellCard: card, run })) run();
 }
 
 // ---------- Triggering ----------
@@ -233,29 +234,36 @@ function offerDamage(card, text, it = card) {
   if (damage) askAboutDamage(damage.source, damage.amount, false, damage.isAll);
 }
 
-// The app can't see the other players, so it asks how many were hit.
+// "Damage to an opponent" triggers for each one. Otherwise it's once for all the damage.
+function isForEachOpponent({ match }) {
+  return /^an? /i.test(match[3] ?? '');
+}
+
+// The app can't see the other players, so it asks how many were hit, which is how many
+// triggers go on the stack.
 function askAboutDamage(source, amount, isCombat, isAll) {
-  if (!damageTriggers(source, isCombat).length) return;
-  whenFree(source, () => showPrompt(source, `${source.name}: how many opponents were dealt damage?`, [{
+  const triggers = damageTriggers(source, isCombat);
+  if (!triggers.length) return;
+  const names = [...new Set(triggers.filter(isForEachOpponent).map(({ watcher }) => shownName(watcher)))];
+  const question = names.length
+    ? `${source.name} dealt damage: how many ${names.join(' and ')} triggers go on the stack?${names.length > 1 ? ' (Of each.)' : ''} One for each opponent hit.`
+    : `${source.name}: how many opponents were dealt damage?`;
+  whenFree(source, () => showPrompt(source, question, [{
     label: 'Continue',
     run: (hit) => {
       if (!hit) return;
       if (isAll) opponentCount = hit;
       damageTriggers(source, isCombat).forEach((trigger) => useDamageTrigger(trigger, source, amount, hit));
+      placeTriggers(null, true);
     },
   }], isAll ? opponentCount : 1));
 }
 
 function useDamageTrigger(trigger, source, amount, hit) {
-  const [, , , target = '', effect] = trigger.match;
-  // "Damage to an opponent" triggers for each one. Otherwise it's once for all the damage.
-  const times = /^an? /i.test(target) ? hit : 1;
+  const effect = trigger.match[4];
+  const times = isForEachOpponent(trigger) ? hit : 1;
   const dealt = amount === null || times > 1 ? amount : amount * hit;
   const text = dealt === null ? effect : effect.replace(/\bthat (?:many|much)\b/gi, dealt);
-  if (times > 1 && /^(?:you may )?draw a card\.?$/i.test(text)) { // one question, not several
-    startTrigger(trigger, text.replace(/a card/i, `${times} cards`), source, trigger.isSure);
-    return;
-  }
   for (let i = 0; i < times; i++) startTrigger(trigger, text, source, trigger.isSure);
 }
 

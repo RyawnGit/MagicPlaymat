@@ -1,5 +1,5 @@
 // Attaches Auras to other cards. An attached Aura sits behind its card with its
-// name showing, and moves with it. Uses functions from app.js.
+// name showing, and moves with it. Uses functions from app.js, mana.js and triggers.js.
 
 const ATTACH_STEP = 30; // how much of each attached card shows
 
@@ -53,6 +53,19 @@ function attach(aura, host) {
   raise(host);
   arrangeAttached(host);
   announce(`${aura.name} attached to ${host.name}`);
+}
+
+// An Aura dropped on something it can enchant is attached to it. The closest one counts.
+function attachWhereDropped(aura) {
+  const face = currentFace(aura);
+  const kind = /\bAura\b/.test(face?.typeLine) && face.text.match(/^enchant ([^(\n]+)/im)?.[1].trim();
+  if (!kind) return;
+  const distance = (card) => Math.hypot(card.x - aura.x, card.y - aura.y);
+  const [host] = cards.filter((card) => card !== aura && isOnBattlefield(card)
+    && Math.abs(card.x - aura.x) < CARD_WIDTH / 2 && Math.abs(card.y - aura.y) < CARD_HEIGHT / 2
+    && fitsSubject(card, kind, aura))
+    .sort((a, b) => distance(a) - distance(b));
+  if (host) attach(aura, host);
 }
 
 // Takes a card off whatever it's attached to.
