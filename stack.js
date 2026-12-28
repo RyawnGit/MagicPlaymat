@@ -1,7 +1,8 @@
 // The stack: a list of spells, triggers and abilities waiting to resolve, built by
-// hand from a panel in the hand window once it's needed. It only keeps track of the
-// order, so resolving something never moves a card. The playmat shows it to everyone.
-// Uses functions from app.js, deck.js and inspect.js.
+// hand from a panel in the hand window once it's needed. Your own triggers are added by
+// themselves when several happen at once, and do what they say when they resolve (see
+// triggers.js). Anything else only keeps track of the order. The playmat shows it to
+// everyone. Uses functions from app.js, deck.js, enter.js and inspect.js.
 
 const PLAYERS_KEY = 'playmat-players'; // the names given to the players
 const DEFAULT_PLAYERS = ['Me', 'Player 2', 'Player 3', 'Player 4'];
@@ -21,14 +22,19 @@ const players = DEFAULT_PLAYERS.map((name, i) => savedPlayers?.[i] || name);
 const commonImages = new Map(); // name -> picture, loaded when the panel first opens
 
 // Each is { name, image, kind, player }. The last one is on top, so it resolves
-// first. player is a position in players.
+// first. player is a position in players. Ones added by triggers.js also have run, which
+// does what it says, and triggers have text and batch: which ones happened together.
 let stack = [];
 let updateStackPanel = () => {}; // set each time the hand window opens
+let showStackPanel = () => {}; // so is this. It opens the panel with true, or closes it
+let openedItself = false; // so the panel closes itself too, once the stack is empty
+let resolvingAll = false;
 
 // ---------- The stack itself ----------
 
 function isSameOnStack(a, b) {
-  return a.name === b.name && a.kind === b.kind && a.player === b.player;
+  return a.name === b.name && a.kind === b.kind && a.player === b.player
+    && a.text === b.text && a.batch === b.batch;
 }
 
 // From the top down, with neighbours that are the same counted together. first is
@@ -47,6 +53,18 @@ function setStack(items) {
   stack = items;
   showStack();
   updateStackPanel();
+  if (stack.length || !openedItself) return;
+  openedItself = false;
+  showStackPanel(false);
+}
+
+// Adds your own triggers, and opens the panel for them. New ones with an order to choose
+// stop "Resolve all".
+function addWaiting(items, hasOrder) {
+  if (hasOrder) resolvingAll = false;
+  setStack([...stack, ...items]);
+  openedItself = true;
+  showStackPanel(true);
 }
 
 function addToStack(name, image, kind, player) {
@@ -60,8 +78,26 @@ function describeOnStack({ name, kind, player }) {
 function resolveTop() {
   const item = stack.at(-1);
   if (!item) return;
+  if (item.run && (isBusy() || isWaiting)) { // see enter.js
+    announce('Finish the last one first');
+    return;
+  }
   setStack(stack.slice(0, -1));
   announce(`Resolved: ${describeOnStack(item)}`);
+  if (!item.run) return;
+  cancelUntaps = false;
+  item.run();
+}
+
+// Resolves your own triggers one after another, waiting for each one's questions.
+async function resolveAll() {
+  if (resolvingAll) return;
+  resolvingAll = true;
+  while (resolvingAll && stack.at(-1)?.run) {
+    if (!isBusy() && !isWaiting) resolveTop();
+    await new Promise((resolve) => setTimeout(resolve, WAIT_MS));
+  }
+  resolvingAll = false;
 }
 
 // For something countered, or added by mistake.
@@ -70,10 +106,18 @@ function removeFromStack(item) {
   announce(`Removed from the stack: ${describeOnStack(item)}`);
 }
 
+// Only triggers that happened at the same time can change places. The app doesn't know when
+// ones added by hand happened, so those can swap with each other.
+function canSwap(a, b) {
+  return a.kind === 'Trigger' && b.kind === 'Trigger' && a.batch === b.batch;
+}
+
 // Swaps a group with the one above it.
 function moveUpStack(index) {
+  const groups = stackGroups();
+  if (!groups[index - 1] || !canSwap(groups[index - 1].item, groups[index].item)) return;
   const parts = [];
-  for (const { count } of stackGroups()) {
+  for (const { count } of groups) {
     const taken = parts.reduce((sum, part) => sum + part.length, 0);
     parts.push([...stack].reverse().slice(taken, taken + count));
   }
@@ -230,14 +274,15 @@ function setUpStack(find) {
   }
 
   function showItems() {
-    find('stack-items').replaceChildren(...stackGroups().map(({ item, count, first }, i) => {
+    find('stack-items').replaceChildren(...stackGroups().map(({ item, count, first }, i, groups) => {
       const row = createPart(doc, 'div', 'stack-item');
       const label = createPart(doc, 'span', '',
         `${first}. ${item.name}${count > 1 ? ` \u00d7${count}` : ''} \u00b7 ${players[item.player]}`);
       label.style.color = PLAYER_COLORS[item.player];
+      if (item.text) label.append(createPart(doc, 'small', '', shorten(item.text, 90)));
       const up = createButton('\u2191', () => moveUpStack(i));
-      up.title = 'Move up, to resolve sooner';
-      up.disabled = i === 0;
+      up.disabled = i === 0 || !canSwap(groups[i - 1].item, item);
+      up.title = up.disabled ? 'Only triggers that happened at the same time can swap' : 'Move up, to resolve sooner';
       const remove = createButton('Remove', () => removeFromStack(item));
       remove.title = 'Countered, or added by mistake';
       row.append(label, up, remove);
@@ -250,6 +295,7 @@ function setUpStack(find) {
     find('stack-card').textContent = inspected?.data.name ?? 'Click or search for a card';
     kindButtons.forEach((button) => { button.disabled = !inspected; });
     find('resolve-top').disabled = !stack.length;
+    find('resolve-all').disabled = !stack.at(-1)?.run;
     find('clear-stack').disabled = !stack.length;
     find('open-stack').textContent = stack.length ? `Stack (${stack.length})` : 'Stack';
     showQuickList();
@@ -265,15 +311,21 @@ function setUpStack(find) {
     showQuickList();
   });
   find('resolve-top').addEventListener('click', resolveTop);
+  find('resolve-all').addEventListener('click', resolveAll);
   find('clear-stack').addEventListener('click', () => {
     setStack([]);
     announce('Stack cleared');
   });
-  find('open-stack').addEventListener('click', () => {
+  showStackPanel = (isShown) => {
+    find('stack-panel').hidden = !isShown;
+    if (!isShown) return;
     updateStackPanel();
-    find('stack-panel').hidden = false;
     loadCommonTriggers();
+  };
+  find('open-stack').addEventListener('click', () => {
+    openedItself = false;
+    showStackPanel(true);
   });
-  find('close-stack').addEventListener('click', () => { find('stack-panel').hidden = true; });
+  find('close-stack').addEventListener('click', () => showStackPanel(false));
   updateStackPanel();
 }

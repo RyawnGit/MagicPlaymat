@@ -47,6 +47,7 @@ let handWindow = null;
 let cards = []; // every card you can drag, including the library's top card
 let library = []; // shuffled, first card is the top
 let topCard = null; // the draggable, face-down card on top of the library
+let drawCount = 1; // how many cards dragging the top card to the hand draws, set with the mouse wheel
 let shuffling = false;
 let search = null; // while searching: { source, count, shuffleAfter, found, entering, entersTapped }
 let selected = null; // the clicked card, used as the reason for a library search
@@ -868,8 +869,10 @@ function showSide(card, zone) {
   image.alt = card.name;
   image.hidden = showBack;
   const badge = side.querySelector('.badge');
-  badge.textContent = (card.token && 'Token') || (card.borrowed && 'Borrowed') || (card.original && 'Copy') || '';
-  badge.hidden = !badge.textContent || !onPlaymat || showBack;
+  const draws = card.inLibrary && drawCount > 1;
+  badge.textContent = (draws && `Draw ${drawCount}`) || (card.token && 'Token')
+    || (card.borrowed && 'Borrowed') || (card.original && 'Copy') || '';
+  badge.hidden = !badge.textContent || !onPlaymat || (showBack && !draws);
   el.classList.toggle('tutored', card.tutored && onPlaymat);
   el.querySelector('.reveal').hidden = !(card.tutored && onPlaymat);
   updateAttachButton(card);
@@ -966,6 +969,10 @@ function dropCard(card, target) {
   // onto the open playmat to be revealed, by holding Ctrl.
   const isRevealed = card.inLibrary && target.zone !== 'hand' && !pile;
   if (isRevealed && !card.drag?.withCtrl) return;
+  if (card.inLibrary && target.zone === 'hand' && drawCount > 1) {
+    drawCards('Drew', drawCount); // see look.js
+    return;
+  }
 
   const cameFromLibrary = card.inLibrary;
   const cameFromHand = card.zone === 'hand';
@@ -1169,6 +1176,7 @@ function removeCard(card) {
 // Puts a draggable, face-down card on the pile to match library[0].
 function updateLibrary() {
   if (topCard) removeCard(topCard);
+  drawCount = 1;
   topCard = library.length
     ? createCard(library[0], 'playmat', spots.library.x, spots.library.y,
       { faceDown: true, inLibrary: true, z: 0 })
@@ -1177,6 +1185,15 @@ function updateLibrary() {
   libraryBack.hidden = Boolean(search) || library.length < 2;
   document.getElementById('library-count').textContent = library.length;
 }
+
+// Scrolling over the library changes how many cards the next drag to the hand draws.
+playmat.addEventListener('wheel', (e) => {
+  if (!topCard?.elements.playmat.contains(e.target) || e.ctrlKey || !e.deltaY) return;
+  if (!gameStarted || mulligan || search || look || shuffling) return;
+  e.preventDefault(); // don't scroll the page
+  drawCount = clamp(drawCount + (e.deltaY < 0 ? 1 : -1), 1, library.length);
+  showSide(topCard, 'playmat');
+}, { passive: false });
 
 // The top card has just gone somewhere else, so uncover the next one.
 function removeTopCard() {

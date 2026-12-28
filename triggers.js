@@ -1,7 +1,8 @@
 // Abilities of cards already in play that trigger when something else happens: another card
 // enters, like Impact Tremors, you cast a spell, like Crystal, or a card deals damage to
-// opponents, like Curiosity. Uses functions from app.js, attach.js, count.js, deck.js,
-// enter.js, mana.js and soulbond.js.
+// opponents, like Curiosity. Several at once wait on the stack, to be put in order.
+// Uses functions from app.js, attach.js, count.js, deck.js, enter.js, mana.js, soulbond.js
+// and stack.js.
 
 const ENTERS_TRIGGER = /^(?:[^".]*? \u2014 )?whenever ([^,]+?) enters?\b([^,]*), (.+)$/i;
 const CAST_TRIGGER = /^(?:[^".]*? \u2014 )?whenever you cast (?:or copy )?([^,]*?\bspells?\b[^,]*), (.+)$/i;
@@ -72,13 +73,56 @@ function fitsSubject(target, fullSubject, watcher) {
   return condition.fits(target) ? fits : false;
 }
 
+// ---------- Several at once ----------
+
+let together = []; // triggers that have just happened, as { card, text, run }
+let lastBatch = 0; // numbers each group of triggers that happened at the same time
+
+// Everything that triggers from the same event is queued before any of it starts.
+function queueTrigger(card, text, run) {
+  together.push({ card, text, run });
+  if (together.length === 1) Promise.resolve().then(() => placeTriggers());
+}
+
+// Starts what has just triggered, or puts it on the stack if there's an order to choose.
+// spellItem goes under them, for a spell that has to wait for what casting it triggered.
+// Returns whether they're waiting on the stack.
+function placeTriggers(spellItem = null) {
+  const batch = together;
+  together = [];
+  if (!batch.length) return false;
+  const [first] = batch;
+  const hasOrder = batch.some(({ card, text }) => card !== first.card || text !== first.text);
+  if (!handWindow || (!hasOrder && !stack.some(({ run }) => run))) {
+    batch.forEach(({ run }) => run());
+    return false;
+  }
+  lastBatch += 1;
+  const items = batch.map(({ card, text, run }) => (
+    { ...stackItem(card, shownName(card), 'Trigger'), text, batch: lastBatch, run }));
+  // The last one is on top, so without any changes they resolve in the order they triggered.
+  addWaiting([...(spellItem ? [spellItem] : []), ...items.reverse()], hasOrder);
+  return true;
+}
+
+function stackItem(card, name, kind) {
+  return { name, image: (card.flipped && card.data.backImage) || card.image, kind, player: 0 };
+}
+
+// Resolves a spell that's been paid for, after anything that casting it triggered.
+function resolveAfterTriggers(card, spell) {
+  triggerOnCast(card, spell);
+  const run = () => resolveSpell(card, spell); // see effects.js
+  if (!placeTriggers({ ...stackItem(card, spell.name, 'Spell'), run })) run();
+}
+
 // ---------- Triggering ----------
 
 // Does what a trigger says. it is the card that words like "it" mean. If the app isn't sure
 // that it triggers, the whole ability is only shown as a reminder.
 function startTrigger({ watcher, line, modes }, effect, it, isSure) {
   if (!isSure) {
-    showReminder(watcher, line);
+    queueTrigger(watcher, line, () => showReminder(watcher, line));
     return;
   }
   if (turn && /\btriggers only once each turn\b/i.test(line)) {
@@ -87,7 +131,9 @@ function startTrigger({ watcher, line, modes }, effect, it, isSure) {
     watcher.triggeredOn[line] = turn;
   }
   const text = effect.replace(ONCE_EACH_TURN, '');
-  if (text) useTriggerText(watcher, text, modes, shownName(watcher), it); // see enter.js
+  if (!text) return;
+  queueTrigger(watcher, [text, ...modes].join(' '),
+    () => useTriggerText(watcher, text, modes, shownName(watcher), it)); // see enter.js
 }
 
 // Runs when cards enter the battlefield together, however they got there. A card's

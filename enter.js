@@ -451,6 +451,7 @@ function useEnterAbilities(card) {
   makeExtraCopies(card); // see extras.js
   for (const { text: fullText, modes } of readEnterTriggers(lines, name)) {
     const text = applyCastConditions(fullText, card);
-    if (text) useTriggerText(card, text, modes, name);
+    // see triggers.js
+    if (text) queueTrigger(card, [text, ...modes].join(' '), () => useTriggerText(card, text, modes, name));
   }
 }

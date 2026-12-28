@@ -10,7 +10,7 @@ A Magic: The Gathering playmat, captured by OBS and sent to SpellTable as the ca
 - Two windows. Cards can be dragged between them. Each saved deck keeps its own look.
 - Playmat window (index.html): the playmat is exactly 1280x720. This is what OBS shows.
 - Hand window: opened by the playmat page. Private: its hand cards and import panel
-  must never appear on the playmat. Also lists other players' effects, builds the stack (only when needed; it never moves cards), and shows the last card clicked, or any card searched for, on its right.
+  must never appear on the playmat. Also lists other players' effects, builds the stack (only when needed), and shows the last card clicked, or any card searched for, on its right.
 
 ## Interaction
 - No game action happens in private: the playmat must show that it happened.
@@ -27,13 +27,13 @@ A Magic: The Gathering playmat, captured by OBS and sent to SpellTable as the ca
   It's sacrificed only if the ability says so. Mana empties each phase, unless kept. Mana with limits (Food Chain) floats under its card.
   Abilities ask how to pay, less any reductions (Training Grounds). Clicking a playmat mana symbol spends 1.
 - Zones can be dragged until "Start game" is clicked, then they're locked.
-- Dragging a hand card or commander (plus tax) onto the playmat casts it, paying its printed cost (or asking about other costs, like Force of Will's or overload, and extra ones, like kicker), unless Ctrl is held. Then rituals add their mana, tutors open the search, and spells that untap or draw do it. Untap abilities ask what to untap. Enter abilities (draw, look, counters, tokens, copies etc.) start by themselves, cast or not (but "if you cast it" is checked), and any the app can't do show as a reminder. Cards already in play trigger too, when others enter (Impact Tremors) or are cast (Crystal), and damage to opponents triggers Auras like Curiosity. For combat damage, use the T menu. Buttons also deal 7 cards, mulligan (first free) and bottom the extra cards. New
+- Dragging a hand card or commander (plus tax) onto the playmat casts it, paying its printed cost (or asking about other costs, like Force of Will's or overload, and extra ones, like kicker), unless Ctrl is held. Then rituals add their mana, tutors open the search, and spells that untap or draw do it. Untap abilities ask what to untap. Enter abilities (draw, look, counters, tokens, copies etc.) start by themselves, cast or not (but "if you cast it" is checked), and any the app can't do show as a reminder. Cards already in play trigger too, when others enter (Impact Tremors) or are cast (Crystal), and damage to opponents triggers Auras like Curiosity. For combat damage, use the T menu. When your cards have several different triggers at once, they wait on the stack, which opens in the hand window to order and resolve them. Only triggers that happened at the same time can swap places, and a spell waits under what casting it triggered. Buttons also deal 7 cards, mulligan (first free) and bottom the extra cards. New
   control buttons go in the hand window, in one of its menus unless used all the time. "Next turn" untaps all but Mana Vault etc. Arrow keys, or clicking the turn display, change phase; going back restores mana.
 - No clicks or keyboard shortcuts that move cards. The only exceptions are these
   hand window controls: "Keep hand straight" (a tick box: always tidies the hand only, or never) with "Separate lands" (stacks its lands by name), "Straighten board" (fixed rows by type, with extra creatures in a second row and the rest on its right; tapped cards stay tapped), "Tutor" (puts
   the chosen library card face down on the playmat) and "Put hand down" /
   "Pick hand up" (the whole hand), "Finish" when looking at top cards (the playmat shows the look, and the hand goes face down first), plus "Attach" on Auras (goes to the selected card), and swapping Gilded Drake etc. (it peeks in upside down at the top), and exiling the card chosen for the Cauldron.
-- Library cards stay face down over the playmat. Holding Ctrl while dragging the top card onto it reveals the card there, and moving it again makes it enter. Tutored cards do until "Reveal", unless the card says they enter the battlefield.
+- Library cards stay face down over the playmat. Scrolling the mouse wheel over the library sets how many cards dragging its top card to the hand draws. Holding Ctrl while dragging the top card onto it reveals the card there, and moving it again makes it enter. Tutored cards do until "Reveal", unless the card says they enter the battlefield.
 ## Working rules
 - Do only the stage the user asks for, with no later features. Keep usable code.
 - No subagents. No browser testing; the user tests manually. Keep replies short.
