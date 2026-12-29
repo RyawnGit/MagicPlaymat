@@ -16,6 +16,11 @@ function isBusy() {
   return Boolean(shuffling || search || look || promptCard || picking || pairing);
 }
 
+// A token that died is gone, but what it triggered still happens.
+function isAround(card) {
+  return cards.includes(card) || Boolean(card.hasLeft);
+}
+
 // Runs this once every question, search and look before it is finished. It's skipped if
 // the card is gone by then.
 async function whenFree(card, run) {
@@ -31,7 +36,7 @@ async function whenFree(card, run) {
       }
       const next = waiting.shift();
       cancelUntaps = false;
-      if (cards.includes(next.card)) await next.run();
+      if (isAround(next.card)) await next.run();
     }
   } finally {
     isWaiting = false;
@@ -170,7 +175,11 @@ function readEarthbend(text, card) {
   };
 }
 
-function readUntap(text, card) {
+function readUntap(text, card, name, it = card) {
+  const own = text.match(/\buntap (?:it|that (?:creature|permanent|land))\b/i);
+  if (own && (it !== card || own.index === 0)) {
+    return { start: own.index, part: own[0], run: () => { if (cards.includes(it) && it.tapped) untapCard(it); } };
+  }
   const rule = readUntapRule(text, card);
   const match = text.match(/\b(?:tap or )?untap [^.]+/i);
   return rule && match && { start: match.index, part: match[0], run: () => useUntapRule(card, rule) };
@@ -196,6 +205,37 @@ function readReturn(text, card) {
     })));
   };
   return { start: match.index, part, run: () => ask(readTargetCount(count)) };
+}
+
+// "Return it to the battlefield", for a card in the graveyard or exile, like one that died.
+function readReturnIt(text, card, name, it = card) {
+  const match = text.match(/\breturn (?:it|him|her|that card|this card)(?: from your graveyard)? to (the battlefield|(?:its|their) owner's hand|your hand)( tapped)?([^.]*)/i);
+  if (!match || !it.pile || EXILES_AND_RETURNS.test(text)) return null;
+  const isHand = /hand/i.test(match[1]);
+  const counter = match[3].match(/\bwith an? (\S+) counter on (?:it|him|her)\b/i)?.[1].toLowerCase();
+  return {
+    start: match.index,
+    part: match[0],
+    run: () => {
+      if (!it.pile || !cards.includes(it)) return;
+      returnCard(it, isHand, Boolean(match[2]));
+      if (counter && COUNTER_NAMES.includes(counter)) putCounters(it, counter, 1);
+    },
+  };
+}
+
+// "Exile Jace, then return him to the battlefield transformed".
+const EXILES_AND_RETURNS = /\bexile ([^.,]+?), then return (?:it|him|her) to the battlefield( transformed)?[^.]*/i;
+
+function readBlinkItself(text, card, name) {
+  const match = text.match(EXILES_AND_RETURNS);
+  if (!match || !isAboutItself(match[1], name)) return null;
+  return {
+    start: match.index,
+    part: match[0],
+    ...(/\b(?:if|may)\b/i.test(text.slice(0, match.index)) && { isAsked: true }),
+    run: () => blinkCard(card, { isFlipped: Boolean(match[2]) }), // see soulbond.js
+  };
 }
 
 function returnCard(card, isHand, isTapped) {
@@ -234,12 +274,13 @@ function matchingTokens(tokens, words) {
 }
 
 function readTokens(text, card) {
-  const match = text.match(/\bcreate (that many|a number of|\w+) (.*?)\btokens?\b(?! that's a copy| that are copies)([^.]*)/i)
+  const match = text.match(/\bcreate (that many|a number of|\w+) ((?:(?!\btokens?\b).)*)\btokens?\b(?! that's a copy| that are copies)([^.]*)/i)
     ?? text.match(/\b(investigate)()()\b/i);
   const ids = [...new Set(card.data.tokens || [])];
   if (!match || !ids.length) return null;
   const isClue = /^investigate$/i.test(match[1]);
   const words = isClue ? 'Clue' : match[2];
+  const isForEach = /\bfor each opponent, $/i.test(text.slice(0, match.index));
   const isTapped = /\btapped\b/i.test(`${words} ${match[3]}`);
 
   return {
@@ -253,17 +294,14 @@ function readTokens(text, card) {
         announce(errorMessage(error));
         return;
       }
-      if (!cards.includes(card)) return;
+      if (!isAround(card)) return;
       if (!tokens.length) {
         showReminder(card, text);
         return;
       }
       const make = (token) => withAmount(card, `create how many ${token.name} tokens?`,
-        readAmount(isClue ? 'a' : match[1], match[3], card), (typed) => {
-          const amount = Math.min(typed, MAX_TOKENS);
-          addCards(card, token, amount, { token: true, tapped: isTapped });
-          announce(`Created ${amount} \u00d7 ${token.name}`);
-        });
+        isForEach ? { amount: opponentCount, isSure: false } : readAmount(isClue ? 'a' : match[1], match[3], card),
+        (amount) => createTokens(card, token, amount, { token: true, tapped: isTapped })); // see copies.js
       if (tokens.length === 1) make(tokens[0]);
       else {
         showPrompt(card, `${card.name}: create which token?`, tokens.map((token) => ({
@@ -343,6 +381,11 @@ function applyCastConditions(text, card) {
       sentence = sentence.replace(kicked[0], '').replace(/ +\.$/, '.');
     }
     if (!castFrom && SPENT_CONDITION.test(sentence)) break;
+    const free = sentence.match(/^if no mana was spent to cast (?:it|that spell|them), /i)?.[0]; // Vexing Bauble
+    if (free) {
+      if (castFrom && card.paidMana) break;
+      sentence = sentence.slice(free.length);
+    }
     const match = sentence.match(CAST_CONDITION);
     if (!match) {
       kept.push(sentence);
@@ -379,16 +422,19 @@ function readEnterActions(fullText, card, name, it) {
   const style = searchStyle(text);
   if (style) return [{ start: 0, part: text, isAsked: style === 'ask', run: () => searchWith(card, text) }];
   if (readLookRule(text, card)) {
-    return [{
+    // "Scry 1 and create a Treasure token"
+    const others = /\blook at the top\b|\bif\b|\bfor each\b/i.test(text) ? []
+      : [readCounters, readTokens].map((read) => read(text, card, name, it)).filter(Boolean);
+    return [...others, {
       start: text.search(/\blook at the top\b|\bscry\b|\bsurveil\b/i),
       part: text.replace(/[^.]*\bwin the game\b.*$/i, ''),
       run: () => {
         if (handWindow) startLook(card, text, readLookRule(text, card)); // counts X again
         else announce('Open the hand window first');
       },
-    }];
+    }].sort((a, b) => a.start - b.start);
   }
-  return [readDraw, readCounters, readEarthbend, readUntap, readReturn, readBlink, readMana, readTokens]
+  return [readDraw, readCounters, readEarthbend, readUntap, readReturn, readReturnIt, readBlink, readBlinkItself, readMana, readTokens, readCopy, readImpulse]
     .map((read) => read(text, card, name, it)).filter(Boolean)
     .sort((a, b) => a.start - b.start);
 }
@@ -398,7 +444,8 @@ function readOtherEffects(fullText, card) {
   const text = fullText.replace(/\([^)]*\)|"[^"]*"/g, '')
     .replace(/(?:^|(?<=\.\s))(?:when|whenever|at the beginning)\b[^.]*\.?/gi, ''); // happens later
   const isSpell = Boolean(spellBeingUsed(card)); // see soulbond.js
-  return [readCounters, readEarthbend, readReturn, readBlink, readTokens]
+  const itself = BLINKS_ITSELF.test(text) ? [] : [readBlinkItself]; // that one is done in abilities.js
+  return [readCounters, readEarthbend, readReturn, readBlink, ...itself, readTokens, readCopy, ...(isSpell ? [] : [readImpulse])]
     .map((read) => read(text, card, shownName(card), card)).filter(Boolean)
     // "Put a +1/+1 counter on it" is about the spell's target, like Essence Flux's.
     .filter(({ part }) => !(isSpell && /^put\b.*\bcounters? on (?:it|him|her)\b/i.test(part)))
@@ -437,6 +484,36 @@ function useEnterText(card, text, name, it = card) {
   offerDamage(card, text, it);
 }
 
+// Whether something like "there are seven or more cards in your graveyard" is true. It's
+// null if the app can't tell.
+function meetsCondition(card, words) {
+  const inGraveyard = cards.filter((other) => other.pile === 'graveyard').length;
+  const least = (count, word) => (NUMBER_WORDS[word.toLowerCase()] ? count >= NUMBER_WORDS[word.toLowerCase()] : null);
+  const graveyard = words.match(/^there are (\w+) or more cards in your graveyard$/i);
+  if (graveyard) return least(inGraveyard, graveyard[1]);
+  const types = words.match(/^there are (\w+) or more card types among cards in your graveyard$/i);
+  if (types) return least(cardTypesInGraveyard(), types[1]);
+  const none = words.match(/^there are no (\S+) counters on this \w+$/i);
+  if (none) return !counterCount(card, none[1]);
+  const total = words.match(/^creatures you control have total power (\d+) or greater$/i);
+  if (total) {
+    const power = cardsInPlay('creature', card, false).reduce((sum, other) => sum + (statNow(other, 'power') ?? 0), 0);
+    return power >= Number(total[1]) || (isPowerSure() ? false : null);
+  }
+  const strong = words.match(/^you control an? (.+?) with power (\d+) or greater$/i);
+  if (strong && isClearSubject(strong[1])) {
+    return cardsInPlay(strong[1], card, false).some((other) => (statNow(other, 'power') ?? 0) >= Number(strong[2]))
+      || (isPowerSure() ? false : null);
+  }
+  return meetsControl(card, words);
+}
+
+// The app doesn't count what Equipment, Auras and cards like Glorious Anthem add to power.
+function isPowerSure() {
+  return !cards.some((card) => isOnBattlefield(card) && (card.attachedTo
+    || /\b(?:creatures?|tokens?|[A-Z]\w+s) you control gets? \+/.test(currentFace(card)?.text)));
+}
+
 // Whether you control "a Forest or a Plains", "two or fewer other lands" or "three or more
 // artifacts". It's null if the app can't tell.
 function meetsControl(card, words) {
@@ -447,6 +524,7 @@ function meetsControl(card, words) {
   if (!kind.split(/\s+/).every((word) => /^(?:an?|or)$/i.test(word) || readWord(word))) return null;
   const count = cards.filter((other) => isOnBattlefield(other) && !other.notEntered && currentFace(other)
     && !(other === card && /\bother /i.test(subject)) && isOneOf(other, kind, card)).length;
+  if (number && !NUMBER_WORDS[number.toLowerCase()]) return null; // like thirty
   const limit = NUMBER_WORDS[number?.toLowerCase()] ?? 1;
   return direction?.toLowerCase() === 'fewer' ? count <= limit : count >= limit;
 }
@@ -492,20 +570,104 @@ function addEnterCounters(card, line, name) {
     (amount) => putCounters(card, counter, amount)));
 }
 
+// "You may pay {2}{U}. If you do, ...": pays first, then does the rest.
+function askToPayFirst(card, text, modes, name, it) {
+  const match = text.match(/^you may pay ((?:\{[^}]+\})+)([^.]*)\. (?:if|when) you do, (.+)$/i);
+  if (!match || !manaSymbols(match[1]).length) return false;
+  const [, cost, , rest] = match;
+  const then = capitalize(rest.replace(/ if you (?:don't|didn't)\b.*$/i, ''));
+  whenFree(card, () => showPrompt(card, `${card.name}: ${shorten(text, 160)}`, [{
+    label: `Pay ${cost}`,
+    run: () => payCost(card, { text: '', manaCost: manaSymbols(cost) }, (pay, { x }) => {
+      pay();
+      useTriggerText(card, x === undefined ? then : then.replace(/(?<!\{)\bX\b/g, x), modes, name, it);
+    }),
+  }]));
+  return true;
+}
+
+// "You may exile it. If you do, ...", for a card that died.
+function askToExileFirst(card, text, modes, name, it) {
+  const rest = text.match(/^you may exile (?:it|him|her|this card)\. if you do, (.+)$/i)?.[1];
+  if (!rest || (it.pile !== 'graveyard' && !it.hasLeft)) return false;
+  if (it.hasLeft) return true; // a token is already gone, so it can't be exiled
+  whenFree(card, () => showPrompt(card, `${card.name}: ${shorten(text, 160)}`, [{
+    label: `Exile ${it.name}`,
+    run: () => {
+      moveToExile(it); // see copies.js
+      useTriggerText(card, capitalize(rest), modes, name, it);
+    },
+  }]));
+  return true;
+}
+
+// "Sacrifice another permanent", and "You may sacrifice another creature. If you do, ...".
+function askToSacrificeFirst(card, text, modes, name, it) {
+  const match = text.match(/^(?:you may )?sacrifice (another|an?) ([^.]+?)(?:\. (?:if|when) you do, (.+)|\.?)$/i);
+  if (!match || /\b(?:unless|at the beginning|then)\b/i.test(match[2])) return false;
+  const [, other, kind, rest] = match;
+  whenFree(card, () => pickCards(card, cardsInPlay(trimSubject(kind), card, /^another$/i.test(other)), 1, 'to sacrifice', (chosen) => {
+    sacrificeCard(chosen);
+    if (rest) useTriggerText(card, capitalize(rest), modes, name, it);
+  }));
+  return true;
+}
+
+// For more than one choice, like Black Market Connections. Asks again after each.
+const CHOICES = { 'one or more': 9, 'one or both': 9, 'any number': 9 };
+
+function chooseModes(card, modes, left, name, it) {
+  if (!modes.length || !left) return;
+  whenFree(card, () => showPrompt(card, `${card.name}: choose`, [
+    ...modes.map((mode) => {
+      const words = mode.replace(/^\u2022 /, '');
+      return {
+        label: shorten(words, ANSWER_LENGTH),
+        run: () => {
+          useEnterText(card, words.replace(/^[^.\u2014]* \u2014 /, ''), name, it);
+          chooseModes(card, modes.filter((other) => other !== mode), left - 1, name, it);
+        },
+      };
+    }),
+    { label: 'Done', run: () => {} },
+  ]));
+}
+
 // Does what a trigger says after its first comma, with any choices listed below it.
 function useTriggerText(card, text, modes, name, it = card) {
+  if (askToPayFirst(card, text, modes, name, it) || askToExileFirst(card, text, modes, name, it)
+    || askToSacrificeFirst(card, text, modes, name, it)) return;
   const imprintKind = readImprint(card, text); // see exiled.js
+  const choice = text.match(/^choose (.+?) \u2014$/i)?.[1].toLowerCase();
+  const most = CHOICES[choice] ?? NUMBER_WORDS[choice?.replace(/^up to /, '')];
   if (imprintKind !== null) {
     whenFree(card, () => askToImprint(card, imprintKind));
   } else if (/\bexchange control of this \w+ and\b/i.test(text)) {
     whenFree(card, () => findTheirCard(card)); // the T menu has the swap button
-  } else if (modes.length && /^choose (?:up to )?one \u2014$/i.test(text)) {
+  } else if (modes.length && most > 1) chooseModes(card, modes, most, name, it);
+  else if (modes.length && /^choose (?:up to )?one \u2014$/i.test(text)) {
     whenFree(card, () => showPrompt(card, `${card.name}: choose one`, modes.map((mode) => {
       const words = mode.replace(/^\u2022 /, '');
       return { label: shorten(words, ANSWER_LENGTH), run: () => useEnterText(card, words, name, it) };
     })));
   } else if (modes.length) showReminder(card, [capitalize(text), ...modes].join(' '));
   else useEnterText(card, text, name, it);
+}
+
+// Gemstone Caverns: "you may begin the game with it on the battlefield with a luck counter".
+function askToBeginWith(card, line, name) {
+  const match = line.match(/^if this card is in your opening hand\b.*\bbegin the game with [^.]* with an? (\S+) counter on it\.\s*(.*)$/i);
+  if (!match || turn) return;
+  whenFree(card, () => showPrompt(card, `Begin the game with ${name}?`, [
+    {
+      label: `Yes, with a ${match[1]} counter`,
+      run: () => {
+        putCounters(card, match[1].toLowerCase(), 1);
+        if (match[2]) showReminder(card, match[2].replace(/^if you do, /i, '').replace(/^./, (first) => first.toUpperCase()));
+      },
+    },
+    { label: 'No, just play it', run: () => {} },
+  ]));
 }
 
 // Runs for every card that enters the battlefield, however it got there.
@@ -527,10 +689,13 @@ function useEnterAbilities(card) {
   if (!card.tapped) lines.forEach((line) => enterTapped(card, line, name));
   lines.forEach((line) => addEnterCounters(card, line, name));
   addModularCounters(card); // see counters.js
+  startSaga(card); // see sagas.js
+  if (/\btriggered ability of [^.]* of the chosen type triggers\b/i.test(face.text)) whenFree(card, () => askForType(card)); // see events.js
+  lines.forEach((line) => askToBeginWith(card, line, name));
   makeExtraCopies(card); // see extras.js
   for (const { text: fullText, modes } of readEnterTriggers(lines, name, card.tapped)) {
-    const text = applyCastConditions(fullText, card);
-    // see triggers.js
-    if (text) queueTrigger(card, [text, ...modes].join(' '), () => useTriggerText(card, text, modes, name));
+    const met = applyCastConditions(fullText, card);
+    const text = met && applyStateCondition(met, card); // see events.js
+    if (text) queueTriggered(card, card, [text, ...modes].join(' '), () => useTriggerText(card, text, modes, name), { kind: 'enters', card });
   }
 }

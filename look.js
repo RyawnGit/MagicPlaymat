@@ -119,7 +119,8 @@ function finishLook() {
   const entered = goingTo('battlefield').map((data) =>
     createCard(data, 'playmat', freeSpot(LOOK_Y), LOOK_Y, { tapped: Boolean(rule.entersTapped) }));
   for (const pile of ['graveyard', 'exile']) {
-    goingTo(pile).forEach((data) => createCard(data, 'playmat', spots[pile].x, spots[pile].y, { pile }));
+    const moved = goingTo(pile).map((data) => createCard(data, 'playmat', spots[pile].x, spots[pile].y, { pile }));
+    if (pile === 'graveyard') moved.forEach((card) => cardIntoGraveyard(card, true)); // see events.js
   }
   addToHand(goingTo('hand'));
   const bottom = goingTo('bottom');
@@ -255,6 +256,7 @@ function drawCards(message, amount) {
   }
   announce(`${message} ${drawn.length} card${drawn.length === 1 ? '' : 's'}`
     + (drawn.length < amount ? ', and the library is empty' : ''));
+  cardsDrawn(drawn.length); // see events.js
 }
 
 // ---------- The panel in the hand window ----------

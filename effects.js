@@ -355,6 +355,11 @@ function useSpellText(card, face) {
       const isDrawFirst = sentence.search(/\bdraws?\b/i) < sentence.search(/\buntap\b/i);
       const drawActions = draws.map(({ run }) => ({ isDraw: true, run }));
       actions.push(...(isDrawFirst ? [...drawActions, ...untaps] : [...untaps, ...drawActions]));
+      const impulse = EXILES_TOP.test(sentence) && readImpulse(entry.line, card); // see zones.js
+      if (impulse) {
+        actions.push({ run: !entry.isMode ? impulse.run
+          : () => showPrompt(card, `${card.name}: ${shorten(entry.line, 160)}`, [{ label: 'Do it', run: impulse.run }]) });
+      }
       const isUnsure = entry.isMode && !/^(?:\u2022|\+)/.test(sentence); // a mode's later sentences
       actions.push(...readOtherEffects(isUnsure ? `\u2022 ${sentence}` : sentence, card)); // see enter.js
     }
@@ -378,6 +383,8 @@ function resolveSpell(card, spell) {
     triggerOnEnter([card]); // see triggers.js
     return;
   }
+  startPermissions(card, face); // see zones.js
+  readLaterEffects(card, face); // see events.js
   const graveyardCount = cards.filter((other) => other.pile === 'graveyard').length;
   const isKept = /\buntil end of turn, you don't lose this mana\b/i.test(face.text);
   addSpellMana(card, readSpellMana(face.text, graveyardCount), isKept, () => useSpellText(card, face));

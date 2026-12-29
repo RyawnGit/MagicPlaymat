@@ -147,16 +147,14 @@ function makeExtraCopies(card) {
   const { squad = 0, offspring = 0 } = card.extraCosts;
   if (squad) {
     whenFree(card, () => {
-      addCards(card, card.data, Math.min(squad, MAX_TOKENS), { token: true });
-      announce(`Squad: created ${squad} \u00d7 ${card.name}`);
+      createTokens(card, card.data, squad, { token: true }); // see copies.js
     });
   }
   if (offspring) {
     const size = { power: '1', toughness: '1' };
     const data = { ...card.data, ...size, faces: card.data.faces.map((face) => ({ ...face, ...size })) };
     whenFree(card, () => {
-      addCards(card, data, 1, { token: true });
-      announce(`Offspring: created a 1/1 copy of ${card.name}`);
+      createTokens(card, data, 1, { token: true });
     });
   }
 }

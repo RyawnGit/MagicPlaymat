@@ -43,6 +43,8 @@ function resetTurns() {
   turn = 0;
   spellsThisTurn = []; // see triggers.js
   turnEffects = []; // see counters.js
+  turnPermissions = []; // see zones.js
+  resetEvents(); // see events.js
   phase = 0;
   phaseHistory = [];
 }
@@ -78,6 +80,7 @@ function previousPhase() {
   const before = phaseHistory.pop();
   turn = before.turn;
   phase = before.phase;
+  attackedAlready.clear(); // for another combat
   if (!turnEffects.length) turnEffects = before.turnEffects;
 
   for (const color of MANA_COLORS) {
@@ -136,6 +139,7 @@ function nextPhase() {
   phase += 1;
   updateTurn();
   announce([PHASES[phase], ...messages].join('. '));
+  triggerOnPhase(); // see events.js
 }
 
 // Unused mana is lost between phases, unless a card keeps it or changes its
@@ -183,9 +187,19 @@ function emptyMana(isTurnOver) {
 }
 
 function nextTurn() {
+  if (isEndStepNeeded()) { // see events.js
+    leavePhase(false);
+    phase = PHASES.indexOf('End step');
+    updateTurn();
+    announce('End step first. Then click Next turn again', 4000);
+    triggerOnPhase();
+    return;
+  }
   const messages = leavePhase(true);
   turn += 1;
   spellsThisTurn = [];
+  drawnThisTurn = 0;
+  endPermissions(); // see zones.js
   cards.forEach((card) => { card.loyaltyUses = 0; });
   phase = 0;
 
@@ -194,6 +208,7 @@ function nextTurn() {
   messages.push(...untapStep(before.stunned));
   updateTurn();
   announce([`Turn ${turn}`, ...messages].join('. '), 4000);
+  triggerOnPhase();
 }
 
 function listNames(list) {

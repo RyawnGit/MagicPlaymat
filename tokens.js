@@ -88,7 +88,7 @@ function findFreeSpot(source) {
   }
 }
 
-// Options say what the new cards are: { token: true } or { borrowed: true }.
+// Options say what the new cards are: { token: true } or { borrowed: true }. Returns them.
 function addCards(source, data, amount, options) {
   const entered = [];
   for (let i = 0; i < amount; i++) {
@@ -97,6 +97,8 @@ function addCards(source, data, amount, options) {
     entered.push(createCard({ ...data, commandRaise: undefined }, 'playmat', x, y, options));
   }
   cardsEntered(entered);
+  if (options.token) entered.forEach((card) => startEvents('created', card)); // see events.js
+  return entered;
 }
 
 function makeTokens(source, data, options = {}) {
@@ -290,7 +292,7 @@ function openTokenMenu(card) {
     tokenActions.append(createButton(`Turn back into ${card.original.name}`, () => turnBack(card)));
   }
 
-  tokenActions.append(...pairButtons(card), ...damageButtons(card));
+  tokenActions.append(...pairButtons(card), ...damageButtons(card), ...eventButtons(card));
 
   showAbilities(card);
   placeMenu(tokenMenu, card);

@@ -150,8 +150,9 @@ function pairButtons(card) {
 
 // Deadeye Navigator's ability. The card comes back as if it was new, so it's untapped,
 // with nothing on it, and can be paired again. It stays in the same place.
-function blinkCard(card, { isTapped = false, hasCounter = false } = {}) {
+function blinkCard(card, { isTapped = false, hasCounter = false, isFlipped = false } = {}) {
   if (!isOnBattlefield(card)) return;
+  cardLeaving(card, 'exile'); // see events.js
   unpair(card);
   forgetExiled(card);
   if (card.token) { // tokens can't come back
@@ -167,7 +168,7 @@ function blinkCard(card, { isTapped = false, hasCounter = false } = {}) {
     setIdentity(card, card.original);
     card.original = null;
   }
-  Object.assign(card, { tapped: isTapped, flipped: false });
+  Object.assign(card, { tapped: isTapped, flipped: isFlipped && Boolean(card.data.backImage) });
   if (hasCounter) putCounters(card, '+1/+1', 1);
   settle(card);
   render(card);
@@ -177,7 +178,7 @@ function blinkCard(card, { isTapped = false, hasCounter = false } = {}) {
 
 // "Exile another target creature you control, then return it to the battlefield under its
 // owner's control", like Emiel the Blessed. Read like the effects in enter.js. ask has the
-// card chosen, and blink exiles and returns it.
+// card chosen, and use exiles and returns it.
 const BLINKS_TARGET = /\bexile ((?:[\w-]+ ){0,4}?)target ([^.]+?), then return (?:it|them|that card|those cards) to the battlefield( tapped)?( under [^.]*?\bcontrol)?( with an? \+1\/\+1 counter on it)?/i;
 
 function readBlink(text, card) {
@@ -200,7 +201,7 @@ function readBlink(text, card) {
       .filter((other) => !(other.borrowed && /\byou own\b/i.test(subject)) && other !== spellBeingUsed(card));
     pickCards(card, targets, readTargetCount(before), 'to exile and return', run);
   };
-  return { start: match.index, part, ask, blink, run: () => ask(blink) };
+  return { start: match.index, part, ask, use: blink, run: () => ask(blink) };
 }
 
 // An instant or sorcery is still on the playmat while it's used, but can't be chosen.

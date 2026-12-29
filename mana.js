@@ -21,6 +21,9 @@ const CLASS_LEVEL = /: Level (\d+)$/;
 
 function linesOf(card) {
   const lines = (currentFace(card)?.text || '').split('\n');
+  if (card.counters && isSaga(card)) return sagaLines(card, lines); // see sagas.js
+  const levels = card.counters && readLevels(card);
+  if (levels) return levels.lines;
   if (!card.classLevel || !isClass(card)) return lines;
   let level = 1;
   return lines.filter((line) => {
@@ -139,6 +142,12 @@ function readRestriction(effect) {
   return effect.match(/\b(?:spend this mana only|this mana can't be spent)\b[^.]*/i)?.[0];
 }
 
+// "Activate only if you control three or more artifacts", when the app is sure that you don't.
+function isConditionUnmet(card, effect) {
+  const needed = effect.match(/\bactivate only if ([^.]+)/i)?.[1].replace(/ and only (?:once|as)\b.*$/i, '');
+  return Boolean(needed) && meetsCondition(card, needed) === false; // see enter.js
+}
+
 // Returns the mana a card can add, and its other abilities that need it tapped.
 // Both say whether they sacrifice it, and mana says what it costs.
 // colorsInPlay is for cards like Bloom Tender, and board is for count.js.
@@ -155,8 +164,7 @@ function readTapAbilities(text, card, commanderColors, colorsInPlay, board) {
     const sacrifice = sacrificesItself(cost, card.name);
     const { manaCost, otherCosts } = readCost(cost, card.name);
     const restriction = readRestriction(effect);
-    const needed = effect.match(/\badd [^.]*\. Activate only if (you control [^.]+)\./i)?.[1];
-    if (needed && meetsControl(card, needed) === false) continue; // like Mox Opal's, see enter.js
+    if (isConditionUnmet(card, effect)) continue; // like Mox Opal's
     if (/^for each color among permanents you control, add one mana of that color/i.test(effect)) {
       const mana = Object.fromEntries(colorsInPlay.map((color) => [color, 1]));
       addOption({ mana, variable: false, sacrifice, manaCost, otherCosts });

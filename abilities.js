@@ -45,6 +45,7 @@ function readUntappedAbilities(text, card) {
     if (!(loyalty || COST_START.test(cost)) || /\{[TQ]\}|\bthis card\b/i.test(cost)
       || /\bonto the battlefield from the command zone\b/i.test(effect) // Derevi's
       || /\bthis card from your (?:graveyard|hand)\b/i.test(effect)) return [];
+    if (isConditionUnmet(card, effect)) return []; // see mana.js
     const added = effect.match(/^add ([^.]*)/i);
     const restriction = readRestriction(effect);
     const options = (added ? readManaPhrase(added[1], commanderColors) : [])
@@ -402,8 +403,9 @@ function activateAbility(card, startedAbility) {
       const resolve = () => resolveAbility(card, ability, level, isHeld ? `${card.name}: drew` : `${message}. Drew`);
       // see stack.js and triggers.js
       const wait = (text, run) => addWaiting([{ ...stackItem(card, shownName(card), 'Ability'), text, run }], false);
-      const blink = isHeld && readBlink(ability.text, card); // chosen now, like Emiel's, see soulbond.js
-      if (blink) whenFree(card, () => blink.ask((other) => wait(`${ability.text} Chosen: ${other.name}.`, () => blink.blink(other))));
+      // Chosen now, like Emiel's or Kiki-Jiki's, see soulbond.js and copies.js
+      const chosen = isHeld && (readBlink(ability.text, card) ?? readCopy(ability.text, card, shownName(card)));
+      if (chosen) whenFree(card, () => chosen.ask((other) => wait(`${ability.text} Chosen: ${other.name}.`, () => chosen.use(other))));
       else if (isHeld) wait(ability.text, resolve);
       else resolve();
     };
@@ -418,6 +420,7 @@ function resolveAbility(card, ability, level, drawMessage) {
     becomeLevel(card, level);
     return;
   }
+  if (ability.keyword === 'level up') putCounters(card, 'level', 1); // see sagas.js
   startTurnEffect(card, ability.text); // see counters.js
   if (ability.loyalty) { // done like an enter ability, with a reminder of anything the app can't do
     if (!ability.isMana) useTriggerText(card, ability.text, ability.modes, shownName(card));

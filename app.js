@@ -550,7 +550,9 @@ function addExtraMana(card, total, [extra, ...rest], notes, onDone) {
 // players' cards are removed instead.
 function sacrificeCard(card) {
   raise(card);
+  isSacrificing = true; // see events.js
   dropCard(card, { zone: 'playmat', ...spots.graveyard });
+  isSacrificing = false;
   endDrag(card);
   announce(`${card.name} sacrificed`);
 }
@@ -622,15 +624,15 @@ function useTappedCard(card) {
   // Before turn 1, phases aren't being used, so it could be combat.
   const canAttack = isCreature && (!turn || PHASES[phase] === 'Combat');
   const justTap = canAttack || canSacrifice || (hasCost && !options.length)
-    ? { label: canAttack ? 'Attack / just tap' : 'Just tap', run: () => {} } : null;
+    ? { label: canAttack ? 'Attack / just tap' : 'Just tap', run: () => { if (canAttack) offerAttack(card); } } : null; // see events.js
 
   // Like Arbor Elf, Agatha's Soul Cauldron, or a pinger with Curiosity
   const canChoose = abilities.some(({ text }) => readUntapRule(text, card) || isExileAbility(card, text)
-    || hasDamageTriggers(card, text));
+    || hasDamageTriggers(card, text) || readOtherEffects(text, card).length > 0);
   if (!isHeld && !options.length && !canSacrifice && !hasCost && !canChoose) {
     if (abilities.length && /\bLand\b/.test(typeLine)) {
       activateAbility(card, { ...abilities[0], text: abilities.map((ability) => ability.text).join('\n') });
-    }
+    } else if (canAttack) offerAttack(card);
     return;
   }
   if (!abilities.length && !canAttack) {
@@ -896,7 +898,7 @@ function showSide(card, zone) {
   const badge = side.querySelector('.badge');
   const draws = card.inLibrary && drawCount > 1;
   badge.textContent = (draws && `Draw ${drawCount}`) || (card.token && 'Token')
-    || (card.borrowed && 'Borrowed') || (card.original && 'Copy') || '';
+    || (card.playable && 'Exiled') || (card.borrowed && 'Borrowed') || (card.original && 'Copy') || '';
   badge.hidden = !badge.textContent || !(onPlaymat || card.borrowed) || (showBack && !draws);
   side.classList.toggle('borrowed', card.borrowed && !showBack);
   el.classList.toggle('tutored', card.tutored && onPlaymat);
@@ -978,9 +980,18 @@ function dropCard(card, target) {
   closePrompt(card);
   closeTokenMenu(card);
   closeCounterMenu(card);
-  const pile = findPile(card, target);
+  let pile = findPile(card, target);
   if (pile === 'library' && !canDropOn(card, pile)) return;
-  if (pile === 'graveyard') triggerModular(card); // see counters.js
+  if (card.exiledNext && pile === 'graveyard') { // like after flashback, see zones.js
+    pile = 'exile';
+    announce(`${card.name} is exiled instead`);
+  }
+  if (pile || target.zone === 'hand') {
+    if (pile === 'graveyard') triggerModular(card); // see counters.js
+    cardLeaving(card, pile ?? 'hand'); // see events.js
+    card.exiledNext = false;
+    card.playable = null;
+  }
   if (card.given && !pile && target.zone === 'playmat') announce(`Took back ${card.name}`);
   card.given = false;
   detach(card); // dragging an Aura away takes it off its card
@@ -1012,6 +1023,7 @@ function dropCard(card, target) {
   const cameFromLibrary = card.inLibrary;
   const cameFromHand = card.zone === 'hand';
   const wasInHand = cameFromHand || card.handDown;
+  const pileBefore = card.pile;
   if (pile !== card.pile || target.zone !== card.zone) clearCounters(card);
   Object.assign(card, target, pile ? pileSpot(card, pile) : {});
   card.pile = pile;
@@ -1031,7 +1043,13 @@ function dropCard(card, target) {
     reveal(card);
     announce(`Revealed ${card.name} from the top of the library`);
   }
+  card.isRevealed = isRevealed;
   if (wasInHand && pile === 'exile') imprintCard(card); // for Chrome Mox, see exiled.js
+  // What this triggers, see events.js
+  if (pile === 'graveyard' && pileBefore !== 'graveyard') cardIntoGraveyard(card, cameFromLibrary);
+  if (pile === 'graveyard' && wasInHand) startEvents('discarded', card);
+  if (pileBefore === 'graveyard' && pile !== 'graveyard') startEvents('leavesGraveyard', card);
+  if (cameFromLibrary && card.zone === 'hand') cardsDrawn(1);
   if (!pile && card.zone === 'playmat' && !isRevealed) attachWhereDropped(card, wasInPlay); // see attach.js
 }
 
@@ -1126,6 +1144,8 @@ function addElement(card, zone) {
     const canCast = card.drag.moved && (card.zone === 'hand' || isCommander)
       && !card.drag.withCtrl;
     const wasMoved = card.drag.moved;
+    const isJustMoved = card.drag.withCtrl;
+    const from = card.isRevealed ? 'library' : ['graveyard', 'exile'].find((pile) => pile === card.pile);
     if (wasMoved) dropCard(card, dropTarget(card, e));
     else if (card.zone === 'hand') {
       selectCard(card === selected ? null : card);
@@ -1143,6 +1163,7 @@ function addElement(card, zone) {
       askHowItCame(card);
       return;
     }
+    if (from && !isJustMoved && askHowToPlay(card, from)) return; // see zones.js
     const wasCast = canCast && castCard(card, isCommander);
     if (canCast && !wasCast && /\bLand\b/.test(currentFace(card)?.typeLine)) triggerOnPlay(card); // see triggers.js
     if (!wasInPlay) cardsEntered([card], wasCast);
@@ -1180,7 +1201,7 @@ function createCard(data, zone, x, y, options = {}) {
     faceDown: false,
     tutored: false,
     notEntered: false, // tutored or revealed, so it only enters the battlefield once it's moved there
-    castFrom: null, // 'hand', 'command', 'library' or 'exile' (another player's) if it was cast
+    castFrom: null, // 'hand', 'command', 'library', 'graveyard' or 'exile' if it was cast
     extraCosts: {}, // paid while casting it, like { kicker: 1 }
     castX: null, // the X chosen while casting it
     paidLife: 0, // instead of Phyrexian mana while casting it
@@ -1200,6 +1221,10 @@ function createCard(data, zone, x, y, options = {}) {
     classLevel: 1, // only used by Classes
     loyaltyUses: 0, // how many loyalty abilities it has used since Next turn
     earthbent: false, // a land that earthbend made a creature
+    isRevealed: false, // shown from the top of the library with Ctrl
+    paidMana: false, // whether any mana was spent to cast it
+    playable: null, // for a card in exile that can be played, see zones.js
+    exiledNext: false, // goes to exile instead of the graveyard, like after flashback
     typeLineNow: null, // its types when last tapped, counting effects like Yavimaya
     drag: null,
     elements: {},
@@ -1391,9 +1416,29 @@ function freeSpot(y) {
   return TUTOR_XS.find((x) => !isTaken(x)) ?? TUTOR_XS[0];
 }
 
+// Searches of "your library and/or graveyard" mark the ones in the graveyard's list.
+const IN_GRAVEYARD = ' (graveyard)';
+
+function readFound(value) {
+  return value.endsWith(IN_GRAVEYARD) ? [value.slice(0, -IN_GRAVEYARD.length), true] : [value, false];
+}
+
+function graveyardCards() {
+  return cards.filter((card) => card.pile === 'graveyard');
+}
+
 // Puts the named card on the playmat. It's face down, unless the source says it
 // enters the battlefield. The search ends by itself once every card has been found.
-function tutor(name) {
+function tutor(value) {
+  const [name, isInGraveyard] = readFound(value);
+  if (search && isInGraveyard) {
+    const card = graveyardCards().find((other) => other.name === name);
+    if (!card) return;
+    returnCard(card, search.found >= search.entering, search.entersTapped); // see enter.js
+    changeSearch({ found: search.found + 1 });
+    if (search.found >= search.count) finishSearch();
+    return;
+  }
   const index = library.findIndex((card) => card.name === name);
   if (!search || index === -1) return;
   const [found] = library.splice(index, 1);
@@ -1799,7 +1844,9 @@ function setUpSearch(find) {
 
   // Shows a large picture of the chosen card beside the list, see inspect.js.
   function showChosen() {
-    const chosen = results.selectedIndex === -1 ? null : library.find((card) => card.name === results.value);
+    const [name, isInGraveyard] = readFound(results.value);
+    const places = isInGraveyard ? graveyardCards().map(({ data }) => data) : library;
+    const chosen = results.selectedIndex === -1 ? null : places.find((card) => card.name === name);
     tutorButton.disabled = !chosen;
     if (chosen) inspectTutored(chosen);
   }
@@ -1831,7 +1878,15 @@ function setUpSearch(find) {
       option.classList.toggle('eligible', eligible);
       return option;
     }));
-    results.selectedIndex = query && names.length ? 0 : -1;
+    // Like Finale of Devastation
+    const alsoFound = rule?.usesGraveyard ? [...new Set(graveyardCards().map(({ data }) => data)
+      .filter((data) => matchesSearch(data, query) && rule.canFind(data)).map(({ name }) => name))].sort() : [];
+    results.append(...alsoFound.map((name) => {
+      const option = createOption(name + IN_GRAVEYARD, `\u2713 ${name}${IN_GRAVEYARD}`);
+      option.classList.add('eligible');
+      return option;
+    }));
+    results.selectedIndex = query && names.length + alsoFound.length ? 0 : -1;
     showChosen();
   }
 

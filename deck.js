@@ -333,6 +333,7 @@ function readSearchRule(text = '') {
     count: Math.max(...phrases.map(countSearched)),
     shuffleAfter: /\bshuffle/i.test(text),
     putOnTop: /shuffle and put [^.]*on top/i.test(text),
+    usesGraveyard: /\bsearch your library and\/or graveyard\b/i.test(text),
   };
 }
 

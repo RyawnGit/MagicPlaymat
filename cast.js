@@ -46,7 +46,8 @@ function allowsSpell(restriction, source, spell) {
 
 // Runs once the card is on the playmat. Cancel leaves it there, without paying. What
 // the spell does is in effects.js. Returns false if there was nothing to cast.
-function castCard(card, isCommander, from = 'hand') {
+// fromWay is how it's cast from somewhere else, see zones.js.
+function castCard(card, isCommander, from = 'hand', fromWay = null) {
   const spells = card.data.faces ? spellsOf(card, isCommander) : [];
   if (!spells.length) return false;
   inspect(card); // so it's ready to add to the stack
@@ -71,6 +72,8 @@ function castCard(card, isCommander, from = 'hand') {
       card.castFrom = isCommander ? 'command' : from;
       card.extraCosts = countExtras(extras);
       card.castX = ability.x ?? null;
+      card.exiledNext = Boolean(fromWay?.exiles);
+      card.paidMana = isShort || /\{/.test(paid);
       card.paidLife = Number(paid.match(/(\d+) life/)?.[1] ?? 0);
       if (isCommander) card.data.timesCast = (card.data.timesCast || 0) + 1;
       announce(`Casting ${spell.name}${added ? ` with ${added}` : ''}${tax ? `, commander tax {${tax}}` : ''}${paid ? `, paid ${paid}` : ''}`
@@ -89,6 +92,10 @@ function castCard(card, isCommander, from = 'hand') {
   }], 1);
   // Asks first if it can be cast another way, like Force of Will or with overload.
   const chooseWay = (spell) => {
+    if (fromWay) {
+      pay(spell, { ...fromWay, mana: fromWay.mana ?? spell.manaCost });
+      return;
+    }
     const ways = alternativeCosts(spell);
     if (!ways.length) {
       pay(spell);

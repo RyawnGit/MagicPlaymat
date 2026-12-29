@@ -6,7 +6,7 @@
 
 const ENTERS_TRIGGER = /^(?:[^".]*? \u2014 )?when(?:ever|(?= (?:an?|another|one or more)\b)) ([^,]+?) enters?\b([^,]*), (.+)$/i;
 // Also "When this creature enters and whenever you cast", and "Whenever you play a land or cast".
-const CAST_TRIGGER = /^(?:[^".]*? \u2014 )?(?:(?:when|at) [^,"]*? and )?whenever you (?:cast (?:or copy )?|play (?:an? [^,]*?\bland\b[^,]*? or cast )?)([^,]*?\b(?:spells?|card)\b[^,]*), (.+)$/i;
+const CAST_TRIGGER = /^(?:[^".]*? \u2014 )?(?:(?:when|at) [^,"]*? and )?whenever (?:you|a player) (?:casts? (?:or copy )?|play (?:an? [^,]*?\bland\b[^,]*? or cast )?)([^,]*?\b(?:spells?|card)\b[^,]*), (.+)$/i;
 const PLAY_TRIGGER = /^(?:[^".]*? \u2014 )?(?:(?:when|at) [^,"]*? and )?when(?:ever)? you play ((?:an?|another) [^,]+?)(?: or cast [^,]*)?, (.+)$/i;
 // The parts are what deals it, which kind of damage, who to, and what happens.
 const DAMAGE_TRIGGER = /^(?:[^".]*? \u2014 )?when(?:ever)? ([^,]+?) deals? (combat |noncombat )?(?:exactly \d+ |\d+ or more )?damage(?: to ([^,]+))?, (.+)$/i;
@@ -70,14 +70,16 @@ function findTriggers(pattern) {
     const match = joinLists(line).match(pattern);
     return match ? [{ watcher, from, line, match, modes: [], isUnsure: !isSure }] : [];
   });
-  return [...given, ...inPlay.flatMap((watcher) => {
+  // Eminence also works from the command zone.
+  const eminent = cards.filter((card) => card.pile === 'command' && currentFace(card));
+  return [...given, ...[...inPlay, ...eminent].flatMap((watcher) => {
     const lines = [...linesOf(watcher), ...pairedAbilities(watcher)]
       .map((line) => line.replace(/\([^)]*\)/g, '').trim()
         // A comma in the card's own name would look like the end of what triggers it.
         .replaceAll(shownName(watcher), shownName(watcher).split(',')[0]));
     return lines.flatMap((line, i) => {
       const match = joinLists(line).match(pattern);
-      if (!match) return [];
+      if (!match || (watcher.pile === 'command' && !/\bin the command zone or on the battlefield\b/i.test(line))) return [];
       const after = lines.slice(i + 1);
       const end = after.findIndex((other) => !other.startsWith('\u2022'));
       return [{ watcher, from: watcher, line, match, modes: after.slice(0, end === -1 ? undefined : end) }];
@@ -106,7 +108,7 @@ function fitsSubject(target, fullSubject, watcher) {
     .replace(/\band\/or\b/gi, 'or');
   if (/\bopponents?\b/i.test(subject)) return false; // the app can't see their cards
   const [, kind, conditionWords] = subject
-    .match(/^(.*?)(?:\s+((?:with|of|that|from|using|while|during|named|each|in|under)\b.*))?$/i);
+    .match(/^(.*?)(?:\s+((?:with|without|of|that|from|using|while|during|named|each|in|under)\b.*))?$/i);
   if (/\b(?:an)?other\b/i.test(kind) && target === watcher) return false;
 
   const isPlural = /^one or more\b/i.test(kind);
@@ -172,10 +174,13 @@ function resolveAfterTriggers(card, spell) {
 // ---------- Triggering ----------
 
 // Does what a trigger says. it is the card that words like "it" mean. If the app isn't sure
-// that it triggers, the whole ability is only shown as a reminder.
-function startTrigger({ watcher, from, line, modes, isUnsure }, effect, it, isSure) {
+// that it triggers, the whole ability is only shown as a reminder. cause is what happened (see
+// events.js), and isOff says if it was taken back before this starts.
+function startTrigger({ watcher, from, line, modes, isUnsure }, fullEffect, it, isSure, { cause, isOff } = {}) {
+  const effect = applyStateCondition(fullEffect, watcher); // see events.js
+  if (effect === null) return;
   if (!isSure || isUnsure) {
-    queueTrigger(from, line, () => showReminder(watcher, line));
+    queueTriggered(watcher, from, line, () => { if (!isOff?.()) showReminder(watcher, line); }, cause);
     return;
   }
   if (turn && /\btriggers only once each turn\b/i.test(line)) {
@@ -185,8 +190,9 @@ function startTrigger({ watcher, from, line, modes, isUnsure }, effect, it, isSu
   }
   const text = effect.replace(ONCE_EACH_TURN, '');
   if (!text) return;
-  queueTrigger(from, [text, ...modes].join(' '),
-    () => useTriggerText(watcher, text, modes, shownName(watcher), it)); // see enter.js
+  const run = () => useTriggerText(watcher, text, modes, shownName(watcher), it); // see enter.js
+  queueTriggered(watcher, from, [text, ...modes].join(' '),
+    isOff ? () => whenFree(watcher, () => { if (!isOff()) run(); }) : run, cause);
 }
 
 // Runs when cards enter the battlefield together, however they got there. A card's
@@ -208,7 +214,7 @@ function triggerOnEnter(entered) {
     // "One or more creatures" triggers once for all of them.
     for (const { card, fits } of /^one or more\b/i.test(subject) ? found.slice(0, 1) : found) {
       const text = applyCastConditions(effect, card);
-      if (text) startTrigger(trigger, text, card, Boolean(fits) && isClear);
+      if (text) startTrigger(trigger, text, card, Boolean(fits) && isClear, { cause: { kind: 'enters', card } });
     }
   }
 }
@@ -237,17 +243,19 @@ function fitsTarget(card, spell, words, watcher) {
   return fitsSubject(card.attachedTo, target, watcher);
 }
 
-// Like fitsSubject, with conditions about how it was cast. The app only casts from the hand
-// and the command zone.
+// Like fitsSubject, with conditions about how it was cast or played.
 function fitsCast(card, spell, subject, watcher) {
-  if (/\byou don't own\b|\bfrom (?:exile|(?:your|a) graveyard)$/i.test(subject)) return false;
-  const isFromHand = !['command', 'exile'].includes(card.castFrom);
+  const from = card.playedFrom ?? card.castFrom;
+  if (/\byou don't own\b/i.test(subject)) return false;
+  if (/\bfrom exile$/i.test(subject) && from !== 'exile') return false;
+  if (/\bfrom (?:your|a) graveyard$/i.test(subject) && from !== 'graveyard') return false;
+  const isFromHand = !['command', 'exile', 'graveyard', 'library'].includes(from);
   if (/ from your hand$/i.test(subject) && !isFromHand) return false;
   if (/ from anywhere other than your hand$/i.test(subject) && isFromHand) return false;
   if (/ with \{X\} in its mana cost\b/i.test(subject) && !spell.manaCost?.includes('{X}')) return false;
   if (/\bkicked\b/i.test(subject) && !timesKicked(card)) return false;
   const whose = subject.match(/ during [^,]+$/i)?.[0] ?? ''; // the app doesn't know whose turn it is
-  const left = subject.replace(whose, '').replace(/ from (?:your hand|anywhere other than your hand)$/i, '')
+  const left = subject.replace(whose, '').replace(/ from (?:your hand|anywhere other than your hand|exile|(?:your|a) graveyard)$/i, '')
     .replace(/ with \{X\} in its mana cost\b/i, '').replace(/\bkicked /i, '');
   const [, kind, targets] = left.match(/^(.*?)(?: that targets (.+))?$/i);
   const fits = fitsSubject(spell, kind, watcher);
@@ -259,7 +267,7 @@ function fitsCast(card, spell, subject, watcher) {
 // "Your second spell each turn" counts the ones since Next turn. After that many it's null,
 // as the app doesn't know when another player's turn starts.
 function fitsCastCount(card, spell, subject, watcher) {
-  const match = subject.match(/^your (first|second|third|fourth|fifth) (.+?) (?:each|this) turn$/i);
+  const match = subject.match(/^(?:your|their) (first|second|third|fourth|fifth) (.+?) (?:each|this) turn$/i);
   if (!match) return fitsCast(card, spell, subject, watcher);
   const words = `a ${match[2]}`;
   const fits = fitsCast(card, spell, words, watcher);
@@ -298,7 +306,7 @@ function triggerOnCast(card, spell) {
       if (!amount) continue;
       text = text.replace(byColors, '').replace(/\bX\b/g, amount);
     }
-    if (text) startTrigger(trigger, text, watcher, Boolean(fits));
+    if (text) startTrigger(trigger, text, watcher, Boolean(fits), { cause: { kind: 'cast', card: spell } });
   }
 }
 

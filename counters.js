@@ -70,6 +70,10 @@ function changeCounters(card, name, change) {
   showCounters(card);
   if (count !== before) announce(`${card.name}: ${name} counters ${before} \u2192 ${count}`);
   if (name === 'loyalty' && before && !count) remindNoLoyalty(card);
+  if (count > before) {
+    if (name === 'lore') triggerChapters(card, before, count); // see sagas.js
+    countersPut(card, name, count - before); // see events.js
+  }
 }
 
 // ---------- Loyalty ----------
@@ -108,6 +112,7 @@ function cardTapped(card) {
       if (!tap.isCancelled) tap.effect = startTurnEffect(card, match[2]);
     });
   }
+  triggerOnTap(card); // see events.js
 }
 
 // Cancel takes back the tap, so what it started doesn't count.
@@ -247,6 +252,7 @@ function clearCounters(card) {
   card.earthbent = false;
   card.loyaltyUses = 0;
   card.classLevel = 1;
+  card.chosenType = null;
   showCounters(card);
 }
 

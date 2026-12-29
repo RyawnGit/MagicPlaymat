@@ -22,7 +22,7 @@ function faceDetail(card, name) {
 // Power or toughness with counters and its own bonus, or null if the card has none. It
 // leaves out other effects, such as Equipment, so it's only a good guess.
 function statNow(card, name) {
-  const printed = faceDetail(card, name) ?? (card.earthbent ? 0 : null);
+  const printed = levelStat(card, name) ?? faceDetail(card, name) ?? (card.earthbent ? 0 : null);
   if (printed === null) return null;
   const start = (Number.parseFloat(printed) || 0) + ownBonus(card)[name];
   return Object.entries(card.counters || {}).reduce((total, [counter, count]) => {
@@ -77,7 +77,7 @@ function showBonus(card) {
   }
   const { power, toughness } = ownBonus(card);
   const signed = (number) => (number < 0 ? number : `+${number}`);
-  label.hidden = !power && !toughness;
+  label.hidden = !power && !toughness && levelStat(card, 'power') === undefined; // see sagas.js
   label.textContent = label.hidden ? ''
     : `${signed(power)}/${signed(toughness)}\n${statNow(card, 'power')}/${statNow(card, 'toughness')}`;
 }
@@ -134,10 +134,13 @@ function readGroupCondition(words) {
   if (named) return { fits: (card) => nameKey(card.name) === nameKey(named[1]) };
   const counter = words.match(WITH_COUNTER);
   if (counter && counter[0] === words) return { fits: (card) => counterCount(card, counter[1]) > 0 };
-  const keyword = words.match(/^with (defender|flying|trample|vigilance|haste|deathtouch|lifelink|reach|menace)$/i);
+  const keyword = words.match(/^with(?:out)? (defender|flying|trample|vigilance|haste|deathtouch|lifelink|reach|menace)$/i);
   if (keyword) {
     const hasKeyword = new RegExp(`(?:^|, )${keyword[1]}\\b`, 'im');
-    return { fits: (card) => hasKeyword.test(currentFace(card).text) };
+    const isWithout = /^without/i.test(words);
+    return {
+      fits: (card) => (hasKeyword.test(currentFace(card).text) || counterCount(card, keyword[1].toLowerCase()) > 0) !== isWithout,
+    };
   }
   return null;
 }
