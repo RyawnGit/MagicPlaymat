@@ -15,8 +15,51 @@ body {
   width: 1280px;
   height: 720px;
   overflow: hidden;
-  background: var(--playmat-color) var(--playmat-image) center / cover;
+  /* Light in the middle and darker edges, over the deck's own colour or picture. */
+  background:
+    radial-gradient(ellipse at 50% 38%, rgb(255 255 255 / 13%), transparent 55%),
+    radial-gradient(ellipse at center, transparent 50%, rgb(0 0 0 / 42%)),
+    var(--playmat-image) center / cover var(--playmat-color);
   user-select: none;
+
+  /* The shadow under every card. A bit strong, as video compression weakens it. */
+  --lift: 0 2px 3px rgb(0 0 0 / 60%), 0 6px 14px rgb(0 0 0 / 50%);
+}
+
+/* The stitched edge, under everything else. */
+#playmat::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 11px solid rgb(0 0 0 / 22%);
+  outline: 2px dashed rgb(255 255 255 / 35%);
+  outline-offset: -7px;
+  pointer-events: none;
+}
+
+/* Shadows turn with their card, so these are turned back to fall downwards. */
+.card.tapped {
+  --lift: 2px 0 3px rgb(0 0 0 / 60%), 6px 0 14px rgb(0 0 0 / 50%);
+}
+
+.card.given {
+  --lift: 0 -2px 3px rgb(0 0 0 / 60%), 0 -6px 14px rgb(0 0 0 / 50%);
+}
+
+/* A pile has one shadow, from its zone. One for each card would add up to black. */
+.card.piled,
+#library-back,
+.card-stack .back:not(:first-child) {
+  --lift: 0 0 transparent;
+}
+
+/* Higher off the playmat. */
+.card.dragging {
+  --lift: 0 4px 6px rgb(0 0 0 / 45%), 0 16px 28px rgb(0 0 0 / 50%);
+}
+
+.card.tapped.dragging {
+  --lift: 4px 0 6px rgb(0 0 0 / 45%), 16px 0 28px rgb(0 0 0 / 50%);
 }
 
 /* app.js sets where each zone is. */
@@ -25,7 +68,14 @@ body {
   width: 126px;
   height: 176px;
   border-radius: 6px;
-  outline: 2px solid rgb(255 255 255 / 35%);
+  outline: 1px solid rgb(255 255 255 / 20%); /* so it still shows on a black playmat */
+  background: rgb(0 0 0 / 20%);
+  box-shadow: inset 0 3px 10px rgb(0 0 0 / 50%), 0 2px 0 rgb(255 255 255 / 16%); /* pressed in */
+}
+
+/* Has cards in it. app.js makes the library's thicker, by how many are left. */
+.zone.filled {
+  box-shadow: var(--lift);
 }
 
 /* Before the game starts, zones can be dragged. */
@@ -53,6 +103,27 @@ body {
 #mana-tracker .mana-count {
   cursor: pointer;
   user-select: none; /* fast clicks don't highlight the number */
+}
+
+#mana-tracker,
+#turn-display {
+  box-shadow: 0 3px 10px rgb(0 0 0 / 45%), inset 0 1px 0 rgb(255 255 255 / 12%);
+}
+
+#prompt,
+#owed,
+#token-menu,
+#counter-menu,
+#pairing,
+#picking,
+#setup,
+#mulligan,
+#search-notice,
+#stack,
+#stack-text,
+#announcement,
+.reminder {
+  box-shadow: 0 6px 20px rgb(0 0 0 / 50%);
 }
 
 #ability-list button {
@@ -395,6 +466,10 @@ body {
   margin: 0 4px;
   padding: 8px 20px;
   font-size: 16px;
+}
+
+#setup #continue-game {
+  margin-top: 10px; /* under Start game */
 }
 
 .zone-label {

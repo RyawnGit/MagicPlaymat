@@ -102,8 +102,9 @@ function startTurnEffect(source, text) {
 // For "Whenever Brad Boimler becomes tapped, until end of turn, ...".
 function cardTapped(card) {
   card.tapEffects = [];
+  logEvent(`Tapped ${card.name}`); // see log.js
   if (!isOnBattlefield(card)) return;
-  for (const line of linesOf(card)) {
+  for (const line of isQuiet(card) ? [] : linesOf(card)) {
     const match = line.match(/^whenever (.+?) becomes tapped, (until end of turn, if .+)$/i);
     if (!match || !isAboutItself(match[1], shownName(card))) continue;
     const tap = { isCancelled: false, effect: null };
@@ -193,7 +194,7 @@ function addModularCounters(card) {
 // leaves, while it still has them.
 function triggerModular(card) {
   const amount = counterCount(card, '+1/+1');
-  if (!amount || !isOnBattlefield(card) || card.notEntered) return;
+  if (!amount || !isOnBattlefield(card) || card.notEntered || isQuiet(card)) return;
   const text = `put its ${amount} +1/+1 counter${amount === 1 ? '' : 's'} on an artifact creature`;
   linesOf(card).filter((line) => MODULAR.test(line)).forEach(() => {
     queueTrigger(card, `Modular: ${text}`, () => {

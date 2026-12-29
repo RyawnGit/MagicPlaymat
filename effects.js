@@ -249,7 +249,7 @@ function offerSearch(card, style) {
 // Words that mean it happens later, or doesn't happen.
 const HAPPENS_LATER = /\b(?:when|whenever|at the beginning of|the next time|would draw|can't draw)\b/i;
 // Things to do by hand before drawing, like Wheel of Fortune's discard or Ponder's look.
-const BEFORE_DRAWING = /\b(?:discards?|shuffles?|scry|surveil|look at|reveals?|library|hands?|mills?)\b/i;
+const BEFORE_DRAWING = /\b(?:discards?|shuffles?|scry|surveil|look at|reveals?|library|hands?)\b/i;
 const DRAW_PHRASE = /\b(draws?) (up to )?(?:(\w+|that many) )?(?:additional )?cards?\b((?: for each| equal to|,? where X is) [^.,;]+)?/gi;
 
 // The spell's text as { sentence, line, isMode, isCost }, with X filled in and without parts
@@ -351,10 +351,19 @@ function useSpellText(card, face) {
       const draws = spellDraws(card, entry, earlier);
       // "If this spell was kicked, draw three cards instead" replaces the draw before it.
       if (draws.some(({ isInstead }) => isInstead)) actions = actions.filter(({ isDraw }) => !isDraw);
+      // Milling can say what to do with the cards in the next sentence.
+      const mill = /\bmills?\b/i.test(sentence) && readMill(entry.line.slice(entry.line.indexOf(sentence)), card); // see mill.js
+      const millAction = !mill || mill.start >= sentence.length ? [] : [{
+        run: entry.isMode || /\b(?:if|may|unless)\b/i.test(sentence.slice(0, mill.start))
+          ? () => showPrompt(card, `${card.name}: ${shorten(mill.part, 160)}`, [{ label: 'Do it', run: mill.run }]) : mill.run,
+      }];
+      const isMillFirst = sentence.search(/\bmills?\b/i) < sentence.search(/\bdraws?\b/i);
       const untaps = spellUntaps(card, entry);
       const isDrawFirst = sentence.search(/\bdraws?\b/i) < sentence.search(/\buntap\b/i);
       const drawActions = draws.map(({ run }) => ({ isDraw: true, run }));
+      if (isMillFirst) actions.push(...millAction);
       actions.push(...(isDrawFirst ? [...drawActions, ...untaps] : [...untaps, ...drawActions]));
+      if (!isMillFirst) actions.push(...millAction);
       const impulse = EXILES_TOP.test(sentence) && readImpulse(entry.line, card); // see zones.js
       if (impulse) {
         actions.push({ run: !entry.isMode ? impulse.run

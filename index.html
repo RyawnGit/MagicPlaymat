@@ -107,7 +107,8 @@
       background-color: #333;
       touch-action: none;
       pointer-events: auto;
-      transition: transform 0.2s;
+      box-shadow: var(--lift, 0 0 transparent); /* the shadow on the playmat, see style.css */
+      transition: transform 0.2s, box-shadow 0.2s;
     }
 
     .card.tapped .card-side {
@@ -129,7 +130,7 @@
 
     /* From another player's deck. Its label is in both windows. */
     .card-side.borrowed {
-      box-shadow: 0 0 0 3px #ff9a3c;
+      box-shadow: 0 0 0 3px #ff9a3c, var(--lift, 0 0 transparent);
     }
 
     /* Marks tokens, copies and other players' cards. */
@@ -182,6 +183,7 @@
       background-color: var(--sleeve-color);
       background-image: var(--back-image);
       background-size: 100% 100%;
+      box-shadow: var(--lift, 0 0 transparent);
     }
 
     /* Sleeves get a soft sheen and a fine woven texture, over the colour or picture. */
@@ -191,7 +193,7 @@
         repeating-linear-gradient(45deg, rgb(255 255 255 / 8%) 0 1px, transparent 1px 3px),
         repeating-linear-gradient(-45deg, rgb(0 0 0 / 12%) 0 1px, transparent 1px 3px),
         var(--back-image);
-      box-shadow: inset 0 0 0 1px rgb(0 0 0 / 60%), inset 0 0 0 6px rgb(255 255 255 / 15%);
+      box-shadow: inset 0 0 0 1px rgb(0 0 0 / 60%), inset 0 0 0 6px rgb(255 255 255 / 15%), var(--lift, 0 0 transparent);
     }
 
     /* Pop-up questions, in whichever window the card is in. */
@@ -326,7 +328,7 @@
 <body>
   <main id="playmat">
     <!-- The last digits go up by 1 with every push to GitHub: v0.00011, v0.00012. -->
-    <span id="version">v0.00016</span>
+    <span id="version">v0.00017</span>
     <div id="command-zone" class="zone"><span class="zone-label">Command zone</span></div>
     <div id="exile" class="zone"><span class="zone-label">Exile <span id="exile-count">0</span></span></div>
     <div id="graveyard" class="zone"><span class="zone-label">Graveyard <span id="graveyard-count">0</span></span></div>
@@ -383,6 +385,7 @@
     <div id="setup">
       <p id="setup-text"></p>
       <button id="start-game" class="primary" type="button">Start game</button>
+      <button id="continue-game" type="button" hidden>Continue last game</button>
     </div>
     <!-- Shown while choosing an opening hand. app.js adds the buttons. -->
     <div id="mulligan" hidden>
@@ -519,7 +522,7 @@
       }
 
       #phase-strip span {
-        flex: 1;
+        flex: 1 1 auto; /* longer names get more room */
         padding-top: 5px;
         border-top: 3px solid var(--line);
         color: var(--text-quiet);
@@ -794,6 +797,50 @@
         color: #ccc;
       }
 
+      .pile-cards {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .pile-cards img {
+        width: 84px;
+        height: 117px;
+        border-radius: 5px;
+        cursor: grab;
+        touch-action: none;
+      }
+
+      #log-list {
+        flex: 1;
+        margin: 0;
+        padding: 0;
+        overflow-y: auto;
+        list-style: none;
+        user-select: text;
+      }
+
+      #log-list li {
+        padding: 5px 0;
+        border-bottom: 1px solid var(--line);
+      }
+
+      .shortcuts {
+        display: grid;
+        grid-template-columns: max-content 1fr;
+        gap: 5px 14px;
+        align-content: start;
+        margin: 0;
+      }
+
+      .shortcuts dt {
+        font-weight: bold;
+      }
+
+      .shortcuts dd {
+        margin: 0;
+      }
+
       #look-cards {
         display: flex;
         flex: 1;
@@ -847,6 +894,7 @@
           <div class="menu-items">
             <button id="open-search" data-icon="search" type="button">Tutor</button>
             <button id="shuffle" data-icon="shuffle" type="button">Shuffle library</button>
+            <button id="open-piles" data-icon="cards" type="button">Graveyard and exile</button>
           </div>
         </details>
         <details class="menu">
@@ -863,6 +911,8 @@
             <button id="open-import" data-icon="cards" type="button">Decks</button>
             <button id="open-colors" data-icon="sliders" type="button">Customise</button>
             <button id="open-world" data-icon="world" type="button">World effects</button>
+            <button id="open-log" data-icon="layers" type="button">What happened</button>
+            <button id="open-shortcuts" data-icon="grid" type="button">Shortcuts</button>
             <button id="restart-game" data-icon="turn" type="button">Restart game</button>
           </div>
         </details>
@@ -872,6 +922,7 @@
         <div id="phase-strip"></div>
         <button id="next-phase" data-icon="right" class="primary" type="button" title="Right arrow key">Next phase</button>
         <button id="next-turn" data-icon="turn" type="button">Next turn</button>
+        <button id="undo" type="button" title="Take back the last action (Ctrl + Z)">Undo</button>
       </div>
     </div>
 
@@ -973,6 +1024,59 @@
       </div>
     </div>
 
+    <!-- Every card in each pile. Filled in by piles.js. -->
+    <div id="piles-panel" class="panel" hidden>
+      <div class="panel-side">
+        <strong id="graveyard-title"></strong>
+        <div id="graveyard-cards" class="pile-cards"></div>
+      </div>
+      <div class="panel-side">
+        <strong id="exile-title"></strong>
+        <div id="exile-cards" class="pile-cards"></div>
+      </div>
+      <div>
+        <button id="close-piles" type="button">Close</button>
+      </div>
+    </div>
+
+    <!-- The last things the app did, newest first. Filled in by log.js. -->
+    <div id="log-panel" class="panel" hidden>
+      <ul id="log-list"></ul>
+      <div>
+        <button id="close-log" type="button">Close</button>
+      </div>
+    </div>
+
+    <div id="shortcuts-panel" class="panel" hidden>
+      <div class="panel-side">
+        <strong>Keys (click a card first)</strong>
+        <dl class="shortcuts">
+          <dt>A</dt><dd>Use its ability, also from your hand</dd>
+          <dt>T</dt><dd>Its menu: abilities, tokens, copies, triggers</dd>
+          <dt>Q</dt><dd>Counters</dd>
+          <dt>Hold H</dt><dd>Put the ability on the stack</dd>
+          <dt>Arrow keys</dt><dd>Next phase, or back</dd>
+          <dt>Ctrl + Z</dt><dd>Undo the last action</dd>
+        </dl>
+        <p>T and Q work in the playmat window. The others work in both.</p>
+      </div>
+      <div class="panel-side">
+        <strong>Mouse</strong>
+        <dl class="shortcuts">
+          <dt>Double-click</dt><dd>Tap or untap</dd>
+          <dt>Ctrl + double-click</dt><dd>Turn over a double-faced card</dd>
+          <dt>Ctrl + drag</dt><dd>Move a card without playing it</dd>
+          <dt>Ctrl + drag the library</dt><dd>Reveal its top card</dd>
+          <dt>Scroll over the library</dt><dd>How many cards to draw</dd>
+          <dt>Click a mana symbol</dt><dd>Spend 1</dd>
+          <dt>Click the turn</dt><dd>Next phase</dd>
+        </dl>
+      </div>
+      <div>
+        <button id="close-shortcuts" type="button">Close</button>
+      </div>
+    </div>
+
     <div id="world-panel" class="panel" hidden>
       <div class="panel-side">
         <p>Add other players' cards that affect your board, like Yavimaya. Opponents see each one announced.</p>
@@ -1020,8 +1124,8 @@
     [
       'deck', 'symbols', 'mana', 'count', 'abilities', 'hand', 'look', 'floating', 'cast',
       'effects', 'extras', 'untap', 'enter', 'owed', 'tokens', 'counters', 'attach',
-      'soulbond', 'exiled', 'triggers', 'events', 'copies', 'sagas', 'zones', 'stack', 'boxes', 'inspect', 'world', 'turns',
-      'app', 'straighten',
+      'soulbond', 'exiled', 'triggers', 'events', 'copies', 'sagas', 'zones', 'mill', 'stack', 'boxes', 'inspect', 'world', 'turns',
+      'log', 'piles', 'undo', 'app', 'straighten',
     ].forEach((name) => document.write(`<script src="${name}.js?${Date.now()}"><\/script>`));
   </script>
 </body>

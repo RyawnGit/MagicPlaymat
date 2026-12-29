@@ -45,6 +45,7 @@ function resetTurns() {
   turnEffects = []; // see counters.js
   turnPermissions = []; // see zones.js
   resetEvents(); // see events.js
+  quietNames = new Set(); // see triggers.js
   phase = 0;
   phaseHistory = [];
 }

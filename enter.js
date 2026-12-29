@@ -36,7 +36,12 @@ async function whenFree(card, run) {
       }
       const next = waiting.shift();
       cancelUntaps = false;
-      if (isAround(next.card)) await next.run();
+      isRunningEffect = true; // see undo.js
+      try {
+        if (isAround(next.card)) await next.run();
+      } finally {
+        isRunningEffect = false;
+      }
     }
   } finally {
     isWaiting = false;
@@ -51,6 +56,7 @@ const reminders = new Map(); // card -> { note, text, times }
 // is still showing, it says how many times it triggered. With "Resolve all" (see stack.js),
 // a card's next trigger is added to it, so neither is missed.
 function showReminder(card, newText) {
+  logEvent(`By hand, ${card.name}: ${newText}`); // see log.js
   const previous = reminders.get(card);
   const text = resolvingAll && previous && !previous.text.includes(newText) ? `${previous.text} ${newText}` : newText;
   const times = previous?.text === text ? previous.times + 1 : 1;
@@ -185,16 +191,23 @@ function readUntap(text, card, name, it = card) {
   return rule && match && { start: match.index, part: match[0], run: () => useUntapRule(card, rule) };
 }
 
-// "Return target card from your graveyard to your hand", or "to the battlefield".
+// "Return target card from your graveyard to your hand", or "to the battlefield". "All land
+// cards", like Lumra's, come back without asking.
 function readReturn(text, card) {
-  const match = text.match(/\b(?:return|put) ((?:[\w-]+ ){0,4}?)target ((?:[\w/,-]+ )*?)cards?((?: with| named) [^.]*?)? from (?:your|a) graveyard (?:on)?to (your hand|the battlefield)( tapped)?/i);
+  const match = text.match(/\b(?:return|put) ((?:[\w-]+ ){0,4}?)(target|an?|all) ((?:[\w/,-]+ )*?)cards?((?: with| named) [^.]*?)? from (?:your|a) graveyard (?:on)?to (your hand|the battlefield)( tapped)?/i);
   if (!match) return null;
-  const [part, count, kind, condition = '', place, tapped] = match;
+  const [part, count, which, kind, condition = '', place, tapped] = match;
+  const isAll = /^all$/i.test(which);
+  if (isAll && condition) return null; // the app might read it wrongly
   const { canFind } = readRequirements([`a ${kind}card${condition}`]);
   const isHand = /hand/i.test(place);
 
+  const findCards = () => cards.filter((other) => other.pile === 'graveyard' && other !== card && canFind(other.data));
+  if (isAll) {
+    return { start: match.index, part, run: () => findCards().forEach((other) => returnCard(other, isHand, Boolean(tapped))) };
+  }
   const ask = (left) => {
-    const found = cards.filter((other) => other.pile === 'graveyard' && other !== card && canFind(other.data));
+    const found = findCards();
     if (!left || !found.length) return;
     showPrompt(card, `${card.name}: return which card?`, found.sort((a, b) => a.name.localeCompare(b.name)).map((other) => ({
       label: other.name,
@@ -434,7 +447,7 @@ function readEnterActions(fullText, card, name, it) {
       },
     }].sort((a, b) => a.start - b.start);
   }
-  return [readDraw, readCounters, readEarthbend, readUntap, readReturn, readReturnIt, readBlink, readBlinkItself, readMana, readTokens, readCopy, readImpulse]
+  return [readDraw, readCounters, readEarthbend, readUntap, readReturn, readReturnIt, readBlink, readBlinkItself, readMana, readTokens, readCopy, readImpulse, readMill]
     .map((read) => read(text, card, name, it)).filter(Boolean)
     .sort((a, b) => a.start - b.start);
 }
@@ -445,7 +458,7 @@ function readOtherEffects(fullText, card) {
     .replace(/(?:^|(?<=\.\s))(?:when|whenever|at the beginning)\b[^.]*\.?/gi, ''); // happens later
   const isSpell = Boolean(spellBeingUsed(card)); // see soulbond.js
   const itself = BLINKS_ITSELF.test(text) ? [] : [readBlinkItself]; // that one is done in abilities.js
-  return [readCounters, readEarthbend, readReturn, readBlink, ...itself, readTokens, readCopy, ...(isSpell ? [] : [readImpulse])]
+  return [readCounters, readEarthbend, readReturn, readBlink, ...itself, readTokens, readCopy, ...(isSpell ? [] : [readImpulse, readMill])]
     .map((read) => read(text, card, shownName(card), card)).filter(Boolean)
     // "Put a +1/+1 counter on it" is about the spell's target, like Essence Flux's.
     .filter(({ part }) => !(isSpell && /^put\b.*\bcounters? on (?:it|him|her)\b/i.test(part)))
@@ -696,6 +709,6 @@ function useEnterAbilities(card) {
   for (const { text: fullText, modes } of readEnterTriggers(lines, name, card.tapped)) {
     const met = applyCastConditions(fullText, card);
     const text = met && applyStateCondition(met, card); // see events.js
-    if (text) queueTriggered(card, card, [text, ...modes].join(' '), () => useTriggerText(card, text, modes, name), { kind: 'enters', card });
+    if (text) queueTriggered(card, card, [text, ...modes].join(' '), () => useTriggerText(card, text, modes, name), { kind: 'enters', card }, { watcher: card, text, modes, it: card });
   }
 }

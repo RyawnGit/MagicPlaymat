@@ -72,7 +72,7 @@ function findTriggers(pattern) {
   });
   // Eminence also works from the command zone.
   const eminent = cards.filter((card) => card.pile === 'command' && currentFace(card));
-  return [...given, ...[...inPlay, ...eminent].flatMap((watcher) => {
+  const found = [...given, ...[...inPlay, ...eminent].flatMap((watcher) => {
     const lines = [...linesOf(watcher), ...pairedAbilities(watcher)]
       .map((line) => line.replace(/\([^)]*\)/g, '').trim()
         // A comma in the card's own name would look like the end of what triggers it.
@@ -85,6 +85,22 @@ function findTriggers(pattern) {
       return [{ watcher, from: watcher, line, match, modes: after.slice(0, end === -1 ? undefined : end) }];
     });
   })];
+  return found.filter(({ from }) => !isQuiet(from));
+}
+
+// Names of cards whose triggers are turned off, from the T menu. It lasts all game, for every
+// card with that name, so ones that trigger as they enter stay off too.
+let quietNames = new Set();
+
+function isQuiet(card) {
+  return quietNames.has(card.name);
+}
+
+function setQuiet(card, isOff) {
+  if (isOff) quietNames.add(card.name);
+  else quietNames.delete(card.name);
+  cards.filter(({ name }) => name === card.name).forEach((other) => showSide(other, 'playmat')); // its label
+  announce(isOff ? `${card.name}: triggers off, so they're done by hand` : `${card.name}: triggers back on`, 4000);
 }
 
 function readTriggerCondition(words) {
@@ -130,12 +146,12 @@ function fitsSubject(target, fullSubject, watcher) {
 
 // ---------- Several at once ----------
 
-let together = []; // triggers that have just happened, as { card, text, run }. card is shown
+let together = []; // triggers that have just happened, as { card, text, run, again }. card is shown
 let lastBatch = 0; // numbers each group of triggers that happened at the same time
 
 // Everything that triggers from the same event is queued before any of it starts.
-function queueTrigger(card, text, run) {
-  together.push({ card, text, run });
+function queueTrigger(card, text, run, again = null) {
+  together.push({ card, text, run, again });
   if (together.length === 1) Promise.resolve().then(() => placeTriggers());
 }
 
@@ -153,22 +169,22 @@ function placeTriggers(spellItem = null, alwaysWait = Boolean(spellItem)) {
     return false;
   }
   lastBatch += 1;
-  const items = batch.map(({ card, text, run }) => (
-    { ...stackItem(card, shownName(card), 'Trigger'), text, batch: lastBatch, run }));
+  const items = batch.map(({ card, text, run, again }) => (
+    { ...stackItem(card, shownName(card), 'Trigger'), text, batch: lastBatch, run, again }));
   // The last one is on top, so without any changes they resolve in the order they triggered.
   addWaiting([...(spellItem ? [spellItem] : []), ...items.reverse()], hasOrder);
   return true;
 }
 
 function stackItem(card, name, kind) {
-  return { name, image: (card.flipped && card.data.backImage) || card.image, kind, player: 0 };
+  return { card, name, image: (card.flipped && card.data.backImage) || card.image, kind, player: 0 };
 }
 
 // Resolves a spell that's been paid for, after anything that casting it triggered.
 function resolveAfterTriggers(card, spell) {
   triggerOnCast(card, spell);
   const run = () => resolveSpell(card, spell); // see effects.js
-  if (!placeTriggers({ ...stackItem(card, spell.name, 'Spell'), spellCard: card, run })) run();
+  if (!placeTriggers({ ...stackItem(card, spell.name, 'Spell'), spellCard: card, run, again: { spell } })) run();
 }
 
 // ---------- Triggering ----------
@@ -192,7 +208,7 @@ function startTrigger({ watcher, from, line, modes, isUnsure }, fullEffect, it, 
   if (!text) return;
   const run = () => useTriggerText(watcher, text, modes, shownName(watcher), it); // see enter.js
   queueTriggered(watcher, from, [text, ...modes].join(' '),
-    isOff ? () => whenFree(watcher, () => { if (!isOff()) run(); }) : run, cause);
+    isOff ? () => whenFree(watcher, () => { if (!isOff()) run(); }) : run, cause, { watcher, text, modes, it });
 }
 
 // Runs when cards enter the battlefield together, however they got there. A card's

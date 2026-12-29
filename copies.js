@@ -127,6 +127,15 @@ function tokenChanges() {
 // Creates tokens for a card's effect, with any more that other cards add. Ones made by hand
 // from the T menu are only what was asked for. Returns every token made.
 async function createTokens(source, data, amount, options = {}) {
+  makingTokens += 1; // so Undo waits for them, see undo.js
+  try {
+    return await createWithExtra(source, data, amount, options);
+  } finally {
+    makingTokens -= 1;
+  }
+}
+
+async function createWithExtra(source, data, amount, options) {
   const groups = [{ data, amount }];
   const isKind = (group, kind) => new RegExp(`\\b${kind}\\b`, 'i').test(`${group.data.name} ${group.data.typeLine}`);
   const findExtra = async (card, words) => {

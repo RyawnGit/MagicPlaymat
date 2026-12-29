@@ -25,8 +25,8 @@ const commonImages = new Map(); // name -> picture, loaded when the panel first 
 
 // Each is { name, image, kind, player }. The last one is on top, so it resolves
 // first. player is a position in players. Ones added by triggers.js also have run, which
-// does what it says. Triggers have text and batch: which ones happened together. Spells
-// have spellCard, the card being cast.
+// does what it says, card, and again: how to do it after a refresh (see undo.js). Triggers have
+// text and batch: which ones happened together. Spells have spellCard, the card being cast.
 let stack = [];
 let updateStackPanel = () => {}; // set each time the hand window opens
 let resolvingAll = false;

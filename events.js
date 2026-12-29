@@ -136,7 +136,7 @@ const DOUBLES_CAUSE = /^(?:[^".\u2022]*? \u2014 )?if (.+?) causes a triggered ab
 // Every card that makes this trigger happen once more. cause is { kind, card }: what
 // happened, and the card or spell it happened to.
 function findDoublers(watcher, cause = {}) {
-  return cards.filter((card) => isOnBattlefield(card) && !card.notEntered && currentFace(card))
+  return cards.filter((card) => isOnBattlefield(card) && !card.notEntered && currentFace(card) && !isQuiet(card))
     .flatMap((source) => linesOf(source).filter((line) => {
       const whose = line.match(DOUBLES_ABILITY)?.[1];
       if (whose) return isDoubledBy(watcher, whose, source);
@@ -163,12 +163,16 @@ function isDoublingCause({ kind, card }, why, source) {
   return Boolean(subject) && fitsSubject(card, subject, source) === true;
 }
 
-// Queues a trigger, and again for each card like Yarok. from is the card shown for it.
-function queueTriggered(watcher, from, text, run, cause) {
-  queueTrigger(from, text, run);
+// Queues a trigger, and again for each card like Yarok. from is the card shown for it. again
+// is how to do it after a refresh, see undo.js.
+function queueTriggered(watcher, from, text, run, cause, again = null) {
+  if (isQuiet(from)) return; // see triggers.js
+  logTrigger(from, text, cause); // see log.js
+  queueTrigger(from, text, run, again);
   for (const source of findDoublers(watcher, cause)) {
     showManaNotes(source, [{ source, text: 'Triggers again' }]);
-    queueTrigger(from, text, run);
+    logEvent(`${shownName(from)} triggered again, because of ${shownName(source)}`);
+    queueTrigger(from, text, run, again);
   }
 }
 
@@ -197,7 +201,7 @@ let startedTogether = new Set(); // so "one or more" only triggers once for seve
 
 function isFirstTogether({ watcher, line }) {
   if (!startedTogether.size) Promise.resolve().then(() => startedTogether.clear());
-  const key = `${cards.indexOf(watcher)} ${line}`;
+  const key = `${watcher.id} ${line}`;
   if (startedTogether.has(key)) return false;
   startedTogether.add(key);
   return true;
@@ -323,7 +327,7 @@ function attackTriggers(card) {
 function cardAttacked(card) {
   for (const { trigger, subject, isSure } of attackTriggers(card)) {
     if (isAnyAttack(subject)) { // once for all the attackers
-      const key = `${cards.indexOf(trigger.watcher)} ${trigger.line}`;
+      const key = `${trigger.watcher.id} ${trigger.line}`;
       if (turn && attackedAlready.has(key)) continue;
       attackedAlready.add(key);
     }
@@ -380,7 +384,16 @@ function eventButtons(card) {
     closeTokenMenu();
     cancelUntaps = false;
     startTrigger(trigger, trigger.match[2], card, true);
-  }))];
+  })), ...quietButtons(card)];
+}
+
+// Turns a card's triggers off, in case the app reads it wrongly.
+function quietButtons(card) {
+  if (!isQuiet(card) && !/\b(?:when|whenever|at the beginning of)\b|\btriggers an additional time\b/i.test(currentFace(card).text)) return [];
+  return [createButton(isQuiet(card) ? 'Turn its triggers back on' : 'Turn off its triggers', () => {
+    closeTokenMenu();
+    setQuiet(card, !isQuiet(card));
+  })];
 }
 
 function isNoticed({ line, match }) {

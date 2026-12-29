@@ -423,8 +423,12 @@ function readSaved(key) {
 
 // Returns false if the browser can't save it, such as when it's out of space.
 function store(key, value) {
+  return storeText(key, JSON.stringify(value));
+}
+
+function storeText(key, text) {
   try {
-    localStorage.setItem(key, JSON.stringify(value));
+    localStorage.setItem(key, text);
     return true;
   } catch {
     return false;

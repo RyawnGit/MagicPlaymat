@@ -329,12 +329,18 @@ function becomeLevel(card, level) {
 }
 
 // Puts on or removes the counters that are part of a cost, like Devoted Druid's or Wishclaw
-// Talisman's. Returns the other costs.
+// Talisman's, and mills cards. Returns the other costs.
 const COUNTER_COST = /^put (an?|one|two|three|four|five) (\S+) counters? on (.+)$/i;
 const REMOVE_COST = /^remove (an?|one|two|three|four|five) (\S+) counters? from (.+)$/i;
 
 function payCounterCosts(card, otherCosts) {
   return otherCosts.split(', ').filter((cost) => {
+    const mills = cost.match(/^mill (\w+) cards?$/i)?.[1];
+    if (mills) {
+      const { amount, isSure } = readAmount(mills, '', card);
+      if (isSure) millCards(card, amount); // see mill.js
+      return !isSure;
+    }
     const removed = cost.match(REMOVE_COST);
     const match = removed ?? cost.match(COUNTER_COST);
     const name = match?.[2].toLowerCase();
@@ -437,13 +443,15 @@ function resolveAbility(card, ability, level, drawMessage) {
   if (drawEach) others.push(drawEach);
   const lookRule = readLookRule(ability.text, card);
   const drawRule = drawEach ? null : readDrawRule(ability.text, card);
+  const millsFirst = /\bmills?\b.*\bdraw\b/i.test(ability.text);
   if (isExileAbility(card, ability.text)) askWhatToExile(card); // see exiled.js
   else if ((lookRule || drawRule) && !handWindow) announce('Open the hand window first');
   else if (lookRule) startLook(card, ability.text, lookRule);
   else if (BLINKS_ITSELF.test(ability.text)) blinkCard(card);
   else if (readSearchRule(ability.text)) searchWith(card, ability.text, ability.x);
-  else if (drawRule) offerDraw(card, drawRule, drawMessage);
+  else if (drawRule && !millsFirst) offerDraw(card, drawRule, drawMessage);
   others.forEach(({ run }) => whenFree(card, run));
+  if (drawRule && millsFirst) whenFree(card, () => offerDraw(card, drawRule, drawMessage));
   offerDamage(card, ability.text); // see triggers.js
 }
 

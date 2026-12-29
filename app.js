@@ -5,6 +5,8 @@ const PLAYMAT_WIDTH = 1280;
 const PLAYMAT_HEIGHT = 720;
 const CARD_WIDTH = 126;
 const CARD_HEIGHT = 176;
+const CARDS_PER_EDGE = 14; // library cards for each edge shown
+const MAX_THICKNESS = 8; // in pixels
 const HAND_TOP = 78; // leaves room for the hand window's mana tracker and buttons
 const HAND_GAP = 8;
 const LAND_NAME_STEP = 22; // how much of each stacked land shows: its name
@@ -65,6 +67,8 @@ function clamp(value, min, max) {
 // Shows opponents what is happening. Nothing in the game happens in private.
 let announcementTimer = 0;
 function announce(message, duration = 2500) {
+  logEvent(message); // see log.js
+  actionLabel ||= message; // for Undo, see undo.js
   clearTimeout(announcementTimer);
   showWithSymbols(announcement, message);
   announcement.hidden = false;
@@ -487,7 +491,7 @@ function addCardMana(card, options, sources, justTap = null) {
       multipliers.reduce((product, { times }) => product * times, 1));
     const producedColors = Object.keys(produced);
     const extras = producedColors.length
-      ? findExtraMana(card, sources, producedColors, commanderColors) : [];
+      ? findExtraMana(card, sources.filter((source) => !isQuiet(source)), producedColors, commanderColors) : [];
     // What each other card did, to show above it once the mana is added.
     const notes = producedColors.length
       ? multipliers.map(({ source, times }) => ({ source, text: `\u00d7${times} mana` })) : [];
@@ -725,6 +729,7 @@ function render(card) {
     el.classList.remove('dragging');
     el.classList.toggle('tapped', card.tapped && zone === 'playmat');
     el.classList.toggle('given', card.given && zone === 'playmat');
+    el.classList.toggle('piled', Boolean(card.pile || card.inLibrary) && zone === 'playmat');
     el.classList.toggle('selected', card === selected && zone === card.zone);
   }
   updateAttachButton(card);
@@ -765,13 +770,13 @@ function settle(card) {
 // Where the card would land if dropped now. The window the drag started in
 // wins if the two overlap. Outside both, the card stays in its own zone.
 function dropTarget(card, e) {
-  const { offsetX, offsetY } = card.drag;
-  const otherZone = card.zone === 'hand' ? 'playmat' : 'hand';
-  const point = !pointerInside(card.zone, e, card.zone)
-    && pointerInside(otherZone, e, card.zone);
+  const { offsetX, offsetY, fromPile } = card.drag;
+  const zone = fromPile ? 'hand' : card.zone; // see piles.js
+  const otherZone = zone === 'hand' ? 'playmat' : 'hand';
+  const point = !pointerInside(zone, e, zone) && pointerInside(otherZone, e, zone);
   return point
     ? { zone: otherZone, x: point.x - offsetX, y: point.y - offsetY }
-    : { zone: card.zone, x: e.pageX - offsetX, y: e.pageY - offsetY };
+    : { zone, x: e.pageX - offsetX, y: e.pageY - offsetY };
 }
 
 // Which pile a card dropped here would join: 'library', 'graveyard', 'exile',
@@ -850,11 +855,12 @@ function updateSetup() {
   playmat.classList.toggle('arranging', !gameStarted);
   document.getElementById('setup').hidden = gameStarted;
   document.getElementById('start-game').disabled = !library.length;
+  updateContinue(); // see undo.js
   document.getElementById('setup-text').textContent = library.length
     ? 'Drag the zones where you want them. They lock when the game starts.'
     : 'Import a deck in the hand window: click More, then Decks. You can drag the zones where you want them.';
   if (!handWindow) return;
-  for (const id of ['open-stack', 'straighten-board', 'hand-down', 'shuffle', 'open-search', 'open-world']) {
+  for (const id of ['open-stack', 'straighten-board', 'hand-down', 'shuffle', 'open-search', 'open-piles', 'open-world', 'undo']) {
     handWindow.document.getElementById(id).disabled = !gameStarted || Boolean(mulligan);
   }
 }
@@ -868,6 +874,10 @@ function updateLabels() {
   updateTurn();
   updateAnyColor();
   updateMulligan();
+  updatePiles(); // see piles.js
+  for (const pile of ['command', 'graveyard', 'exile']) {
+    pileElements[pile].classList.toggle('filled', cards.some((card) => card.pile === pile));
+  }
   for (const pile of ['graveyard', 'exile']) {
     document.getElementById(`${pile}-count`).textContent =
       cards.filter((card) => card.pile === pile).length;
@@ -898,7 +908,8 @@ function showSide(card, zone) {
   const badge = side.querySelector('.badge');
   const draws = card.inLibrary && drawCount > 1;
   badge.textContent = (draws && `Draw ${drawCount}`) || (card.token && 'Token')
-    || (card.playable && 'Exiled') || (card.borrowed && 'Borrowed') || (card.original && 'Copy') || '';
+    || (card.playable && 'Exiled') || (card.borrowed && 'Borrowed') || (card.original && 'Copy')
+    || (isQuiet(card) && isOnBattlefield(card) && 'Triggers off') || '';
   badge.hidden = !badge.textContent || !(onPlaymat || card.borrowed) || (showBack && !draws);
   side.classList.toggle('borrowed', card.borrowed && !showBack);
   el.classList.toggle('tutored', card.tutored && onPlaymat);
@@ -931,6 +942,7 @@ function toggleTapped(card) {
 
 // Turns a card over: narrow it to nothing, swap sides, widen it again.
 async function animateTurn(card, swapSides) {
+  turnedAt = Date.now(); // see undo.js
   const side = card.elements[card.zone].querySelector('.card-side');
   const rotation = card.tapped ? 'rotate(90deg) ' : ''; // stay sideways while turning
   const flat = { transform: `${rotation}scaleX(1)` };
@@ -1132,7 +1144,15 @@ function addElement(card, zone) {
   el.addEventListener('pointerup', (e) => {
     if (e.pointerId !== card.drag?.pointerId) return;
     if (e.ctrlKey) card.drag.withCtrl = true; // Ctrl can be pressed during the drag too
-    const { isNew } = card.drag; // just dragged out of the inspect area, see inspect.js
+    const { isNew, fromPile } = card.drag; // just dragged out of the inspect area, see inspect.js
+    if (fromPile) { // see piles.js
+      seePastPiles(false);
+      if (isOverInspect(e)) {
+        endDrag(card);
+        return;
+      }
+      hidePiles();
+    }
     if (isNew && isOverInspect(e)) {
       highlightPile(null);
       removeCard(card);
@@ -1144,6 +1164,7 @@ function addElement(card, zone) {
     const canCast = card.drag.moved && (card.zone === 'hand' || isCommander)
       && !card.drag.withCtrl;
     const wasMoved = card.drag.moved;
+    const placeBefore = describePlace(card); // see log.js
     const isJustMoved = card.drag.withCtrl;
     const from = card.isRevealed ? 'library' : ['graveyard', 'exile'].find((pile) => pile === card.pile);
     if (wasMoved) dropCard(card, dropTarget(card, e));
@@ -1156,6 +1177,9 @@ function addElement(card, zone) {
     else if (picking?.targets.includes(card)) pickCard(card);
     else if (canSelect(card)) selectCard(card === selected ? null : card);
     endDrag(card);
+    const placeNow = cards.includes(card) ? describePlace(card) : null;
+    if (placeNow && placeNow !== placeBefore) logEvent(`Moved ${card.name}: ${placeBefore} \u2192 ${placeNow}`);
+    if (fromPile && placeNow === 'hand') announce(`${card.name} put into hand from ${placeBefore === 'exile' ? 'exile' : 'the graveyard'}`);
     if (isNew && card.zone === 'hand') announce("Another player's card went to the hand"); // its name stays hidden
     if (!cards.includes(card) || !isOnBattlefield(card)) return;
     if (card.notEntered && !wasMoved) return; // only clicked
@@ -1172,6 +1196,7 @@ function addElement(card, zone) {
   // An interrupted drag puts the card back where it started.
   el.addEventListener('pointercancel', (e) => {
     if (e.pointerId !== card.drag?.pointerId) return;
+    if (card.drag.fromPile) seePastPiles(false);
     if (card.drag.isNew) {
       highlightPile(null);
       removeCard(card);
@@ -1188,8 +1213,10 @@ function addElement(card, zone) {
 
 // data is the card's entry from the deck, made by toCard in deck.js. Commanders
 // also have commandRaise: how far above the command zone's spot they sit.
+let lastCardId = 0;
 function createCard(data, zone, x, y, options = {}) {
   const card = {
+    id: ++lastCardId,
     data,
     name: data.name,
     image: data.image,
@@ -1267,6 +1294,17 @@ function updateLibrary() {
   // The rest of the pile, under the top card.
   libraryBack.hidden = Boolean(search) || library.length < 2;
   document.getElementById('library-count').textContent = library.length;
+  pileElements.library.style.boxShadow = search ? '' : libraryShadow(library.length);
+}
+
+// The edges of the cards in the library, thinner as it's drawn, and the shadow under them. It's
+// empty for no cards, so the zone looks empty too.
+function libraryShadow(count) {
+  if (!count) return '';
+  const thickness = count > 1 ? Math.min(MAX_THICKNESS, Math.ceil(count / CARDS_PER_EDGE)) : 0;
+  const edges = Array.from({ length: thickness }, (_, i) => (
+    `${i + 1}px ${(i + 1) / 2}px 0 ${i % 2 ? '#56514a' : '#d9d3c4'}`));
+  return [...edges, `${thickness}px ${thickness / 2 + 5}px 14px rgb(0 0 0 / 60%)`].join(', ');
 }
 
 // Scrolling over the library changes how many cards the next drag to the hand draws.
@@ -1537,6 +1575,9 @@ function moveOldSave() {
 let gameDeck = null; // the deck being played, for Restart game
 function setUpGame(deck) {
   gameDeck = deck;
+  clearUndo(); // see undo.js
+  clearLog(); // see log.js
+  hidePiles();
   closeSearch();
   closeLook();
   stopPicking();
@@ -2094,6 +2135,9 @@ function setUpHandTools(doc) {
   setUpInspect(find);
   setUpColors(find);
   setUpWorldEffects(find);
+  setUpPiles(find);
+  setUpLog(find);
+  find('undo').addEventListener('click', undo);
   setUpManaTools(find);
   find('previous-phase').addEventListener('click', previousPhase);
   find('next-turn').addEventListener('click', nextTurn);
@@ -2186,6 +2230,7 @@ function handClosed() {
   cancelLook();
   finishSearch();
   openHandButton.hidden = false;
+  recordSoon(); // see undo.js
 }
 
 function openHand() {
@@ -2217,6 +2262,7 @@ function openHand() {
   win.addEventListener('keydown', changePhaseWithKeys);
   win.addEventListener('keydown', activateWithKey);
   watchHoldKey(win); // see abilities.js
+  watchActions(win); // see undo.js
   win.addEventListener('resize', () => {
     for (const card of cards) {
       if (card.zone !== 'hand' || card.drag) continue;
