@@ -103,6 +103,7 @@
     }
 
     .card-side {
+      position: relative;
       background-color: #333;
       touch-action: none;
       pointer-events: auto;
@@ -124,6 +125,27 @@
 
     .card.dragging {
       cursor: grabbing;
+    }
+
+    /* From another player's deck. Its label is in both windows. */
+    .card-side.borrowed {
+      box-shadow: 0 0 0 3px #ff9a3c;
+    }
+
+    /* Marks tokens, copies and other players' cards. */
+    .badge {
+      position: absolute;
+      bottom: 4px;
+      left: 4px;
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: #ffd84a;
+      color: #000;
+      font: bold 11px/15px system-ui, sans-serif;
+    }
+
+    .borrowed .badge {
+      background: #ff9a3c;
     }
 
     .card-side,
@@ -304,7 +326,7 @@
 <body>
   <main id="playmat">
     <!-- The last digits go up by 1 with every push to GitHub: v0.00011, v0.00012. -->
-    <span id="version">v0.00013</span>
+    <span id="version">v0.00014</span>
     <div id="command-zone" class="zone"><span class="zone-label">Command zone</span></div>
     <div id="exile" class="zone"><span class="zone-label">Exile <span id="exile-count">0</span></span></div>
     <div id="graveyard" class="zone"><span class="zone-label">Graveyard <span id="graveyard-count">0</span></span></div>
@@ -629,6 +651,11 @@
         width: 100%;
         height: 100%;
         object-fit: contain;
+      }
+
+      #inspect-picture.can-drag {
+        cursor: grab;
+        touch-action: none;
       }
 
       #inspect [hidden] {

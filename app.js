@@ -551,8 +551,10 @@ function sacrificeCard(card) {
 }
 
 // Opens the library search in the hand window, with this card as the reason.
-// The card can already be in the graveyard.
-async function searchWith(card) {
+// The card can already be in the graveyard. abilityText is for an ability that may be from
+// another card, like Marvin's.
+let abilitySearch = null; // while the panel opens: { card, text }
+async function searchWith(card, abilityText = '') {
   while (shuffling) await new Promise((resolve) => setTimeout(resolve, 100));
   if (cards.includes(card)) selectCard(card);
   if (!handWindow) {
@@ -565,7 +567,9 @@ async function searchWith(card) {
   }
   // Another open panel, like World effects, would cover the search.
   handWindow.document.querySelectorAll('.panel').forEach((panel) => { panel.hidden = true; });
+  abilitySearch = { card, text: abilityText };
   openSearchPanel();
+  abilitySearch = null;
   handWindow.focus(); // so a card name can be typed straight away
 }
 
@@ -579,9 +583,11 @@ function readTappedCard(card) {
   card.typeLineNow = null; // start again from the printed types
   const { typeLine, text } = withLandTypes(card, sources);
   card.typeLineNow = typeLine;
+  const granted = grantedAbilities(card, sources);
+  const borrowed = borrowedAbilities(card, board, `${text}\n${granted}`); // like Marvin's, see exiled.js
   const { options, abilities } = readTapAbilities(
-    `${text}\n${grantedAbilities(card, sources)}`, card, commanderColors, colorsInPlay, board);
-  return { board, typeLine, text, options, abilities };
+    `${text}\n${granted}\n${borrowed}`, card, commanderColors, colorsInPlay, board);
+  return { board, typeLine, text: `${text}\n${borrowed}`, options, abilities };
 }
 
 // Runs after a card is tapped. Adds its mana, from its own text or from cards
@@ -873,7 +879,8 @@ function showSide(card, zone) {
   const draws = card.inLibrary && drawCount > 1;
   badge.textContent = (draws && `Draw ${drawCount}`) || (card.token && 'Token')
     || (card.borrowed && 'Borrowed') || (card.original && 'Copy') || '';
-  badge.hidden = !badge.textContent || !onPlaymat || (showBack && !draws);
+  badge.hidden = !badge.textContent || !(onPlaymat || card.borrowed) || (showBack && !draws);
+  side.classList.toggle('borrowed', card.borrowed && !showBack);
   el.classList.toggle('tutored', card.tutored && onPlaymat);
   el.querySelector('.reveal').hidden = !(card.tutored && onPlaymat);
   updateAttachButton(card);
@@ -926,6 +933,8 @@ function flipCard(card) {
     showSide(card, 'playmat');
     showSide(card, 'hand');
   });
+  showCounters(card); // loyalty shows differently on a planeswalker
+  startLoyalty(card); // the other face might be a planeswalker
   if (card.zone === 'hand') tidyHand(); // the other face might be a land
 }
 
@@ -960,7 +969,9 @@ function dropCard(card, target) {
     detachAll(card);
     forgetExiled(card);
     // Another player's exiled card stays if it's dropped back in exile.
-    if ((target.zone === 'hand' || pile !== card.pile) && leavePlay(card)) return;
+    // One in the hand stays while the hand is rearranged.
+    const staysInHand = target.zone === 'hand' && (card.zone === 'hand' || card.handDown);
+    if (!staysInHand && (target.zone === 'hand' || pile !== card.pile) && leavePlay(card)) return;
   }
   if (pile !== 'exile') leaveExile(card);
   if (pile === 'library') {
@@ -1082,6 +1093,12 @@ function addElement(card, zone) {
   el.addEventListener('pointerup', (e) => {
     if (e.pointerId !== card.drag?.pointerId) return;
     if (e.ctrlKey) card.drag.withCtrl = true; // Ctrl can be pressed during the drag too
+    const { isNew } = card.drag; // just dragged out of the inspect area, see inspect.js
+    if (isNew && isOverInspect(e)) {
+      highlightPile(null);
+      removeCard(card);
+      return;
+    }
     // Playing a card from the hand or command zone casts it, unless Ctrl is held.
     const isCommander = card.pile === 'command';
     const wasInPlay = (isOnBattlefield(card) && !card.notEntered) || card.given;
@@ -1098,8 +1115,13 @@ function addElement(card, zone) {
     else if (picking?.targets.includes(card)) pickCard(card);
     else if (canSelect(card)) selectCard(card === selected ? null : card);
     endDrag(card);
+    if (isNew && card.zone === 'hand') announce("Another player's card went to the hand"); // its name stays hidden
     if (!cards.includes(card) || !isOnBattlefield(card)) return;
     if (card.notEntered && !wasMoved) return; // only clicked
+    if (isNew) {
+      askHowItCame(card);
+      return;
+    }
     const wasCast = canCast && castCard(card, isCommander);
     if (canCast && !wasCast && /\bLand\b/.test(currentFace(card)?.typeLine)) triggerOnPlay(card); // see triggers.js
     if (!wasInPlay) cardsEntered([card], wasCast);
@@ -1108,7 +1130,10 @@ function addElement(card, zone) {
   // An interrupted drag puts the card back where it started.
   el.addEventListener('pointercancel', (e) => {
     if (e.pointerId !== card.drag?.pointerId) return;
-    endDrag(card);
+    if (card.drag.isNew) {
+      highlightPile(null);
+      removeCard(card);
+    } else endDrag(card);
   });
 
   el.addEventListener('dblclick', (e) => {
@@ -1134,9 +1159,10 @@ function createCard(data, zone, x, y, options = {}) {
     faceDown: false,
     tutored: false,
     notEntered: false, // tutored or revealed, so it only enters the battlefield once it's moved there
-    castFrom: null, // 'hand', 'command' or 'library' if it was cast
+    castFrom: null, // 'hand', 'command', 'library' or 'exile' (another player's) if it was cast
     extraCosts: {}, // paid while casting it, like { kicker: 1 }
     castX: null, // the X chosen while casting it
+    paidLife: 0, // instead of Phyrexian mana while casting it
     inLibrary: false,
     pile: null, // 'graveyard', 'exile' or 'command'
     tapped: false,
@@ -1150,6 +1176,7 @@ function createCard(data, zone, x, y, options = {}) {
     pairedWith: null, // the other creature, with soulbond
     exiledWith: null, // the card that exiled it, like Agatha's Soul Cauldron
     counters: {}, // like { '+1/+1': 2 }
+    loyaltyUses: 0, // how many loyalty abilities it has used since Next turn
     earthbent: false, // a land that earthbend made a creature
     typeLineNow: null, // its types when last tapped, counting effects like Yavimaya
     drag: null,
@@ -1289,13 +1316,15 @@ function finishSearch() {
 // recently moved first.
 function findSearchSources() {
   // Sisay finds cards "with mana value less than Sisay's power".
-  const textWithPower = (card) => card.data.text.replace(/\bmana value less than ([^.,]+?)'s power\b/gi, (words, whose) => {
+  const textWithPower = (card, text = '') => text.replace(/\bmana value less than ([^.,]+?)'s power\b/gi, (words, whose) => {
     const power = isAboutItself(whose, card.name) ? statNow(card, 'power') : null;
     return power > 0 ? `mana value ${power - 1} or less` : words;
   });
+  const ruleOf = (card) => readSearchRule(textWithPower(card, card.data.text))
+    || (card === abilitySearch?.card ? readSearchRule(textWithPower(card, abilitySearch.text)) : null);
   return cards
     .filter(canSelect)
-    .map((card) => ({ card, name: card.name, rule: readSearchRule(card.data.text && textWithPower(card)) }))
+    .map((card) => ({ card, name: card.name, rule: ruleOf(card) }))
     .filter((source) => source.rule || source.card === selected)
     .sort((a, b) => (b.card === selected) - (a.card === selected) || b.card.z - a.card.z);
 }

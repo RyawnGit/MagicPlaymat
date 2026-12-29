@@ -46,7 +46,7 @@ function allowsSpell(restriction, source, spell) {
 
 // Runs once the card is on the playmat. Cancel leaves it there, without paying. What
 // the spell does is in effects.js. Returns false if there was nothing to cast.
-function castCard(card, isCommander) {
+function castCard(card, isCommander, from = 'hand') {
   const spells = card.data.faces ? spellsOf(card, isCommander) : [];
   if (!spells.length) return false;
   inspect(card); // so it's ready to add to the stack
@@ -68,9 +68,10 @@ function castCard(card, isCommander) {
     };
     payCost(card, { text: '', spell, manaCost, notCast }, (takeMana, ability, isShort) => {
       const paid = takeMana();
-      card.castFrom = isCommander ? 'command' : 'hand';
+      card.castFrom = isCommander ? 'command' : from;
       card.extraCosts = countExtras(extras);
       card.castX = ability.x ?? null;
+      card.paidLife = Number(paid.match(/(\d+) life/)?.[1] ?? 0);
       if (isCommander) card.data.timesCast = (card.data.timesCast || 0) + 1;
       announce(`Casting ${spell.name}${added ? ` with ${added}` : ''}${tax ? `, commander tax {${tax}}` : ''}${paid ? `, paid ${paid}` : ''}`
         + (byHand ? `. Also: ${byHand}` : '')

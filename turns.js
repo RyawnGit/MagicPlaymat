@@ -182,6 +182,7 @@ function nextTurn() {
   const messages = leavePhase(true);
   turn += 1;
   spellsThisTurn = [];
+  cards.forEach((card) => { card.loyaltyUses = 0; });
   phase = 0;
 
   const before = phaseHistory.at(-1);

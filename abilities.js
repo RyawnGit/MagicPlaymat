@@ -26,10 +26,12 @@ function readCost(cost, name) {
 const COST_START = /^(?:\{|(?:sacrifice|discard|exile|pay|remove|tap|untap|return|reveal|put|mill|unattach)\b)/i;
 const KEYWORD_ABILITY = /^((equip|fortify|reconfigure|level up)\b(?! abilities)[^{.]*?) ((?:\{[^}]+\})+)(.*)$/i;
 
-// The abilities that don't tap the card, for the T menu. Leaves out loyalty
-// abilities, and those used from the hand or graveyard.
+const LOYALTY_COST = /^(?:[+\u2212-](?:\d+|X)|0)$/; // "+1", "\u22122", "\u2212X" or "0"
+
+// The abilities that don't tap the card, for the A key and the T menu. Leaves out those
+// used from the hand or graveyard. loyalty is a planeswalker's cost, like "+1".
 function readUntappedAbilities(text, card) {
-  return text.split('\n').flatMap((fullLine) => {
+  return text.split('\n').flatMap((fullLine, i, lines) => {
     const line = fullLine.replace(/\([^)]*\)/g, '').trim();
     const keyword = line.match(KEYWORD_ABILITY);
     if (keyword) {
@@ -39,12 +41,19 @@ function readUntappedAbilities(text, card) {
     const match = line.match(/^(?:[^"{:]* \u2014 |\d+\+ \| )?([^":]+): (.+)$/);
     if (!match) return [];
     const [, cost, effect] = match;
-    if (!COST_START.test(cost) || /\{[TQ]\}|\bthis card\b/i.test(cost)
+    const loyalty = LOYALTY_COST.test(cost) ? cost : null;
+    if (!(loyalty || COST_START.test(cost)) || /\{[TQ]\}|\bthis card\b/i.test(cost)
       || /\bthis card from your (?:graveyard|hand)\b/i.test(effect)) return [];
     const added = effect.match(/^add ([^.]*)/i);
     const restriction = readRestriction(effect);
     const options = (added ? readManaPhrase(added[1], commanderColors) : [])
       .map((option) => ({ ...option, restriction }));
+    if (loyalty) {
+      const after = lines.slice(i + 1); // any choices are listed below it
+      const end = after.findIndex((other) => !other.startsWith('\u2022'));
+      const modes = after.slice(0, end === -1 ? undefined : end);
+      return [{ text: effect, isMana: options.length > 0, options, loyalty, modes, manaCost: [], otherCosts: '', sacrifice: false }];
+    }
     return [{ text: effect, isMana: options.length > 0, options, ...readCost(cost, card.name) }];
   });
 }
@@ -147,7 +156,7 @@ function abilityCostLabel(card, ability) {
   const own = ownCostChange(ability, card, board);
   const { cost } = applyCostChanges(ability.manaCost,
     [...findCostChanges(card, ability, board), ...(own && !own.isGuess ? [own] : [])]);
-  return [costText(cost) || (ability.manaCost.length ? '{0}' : ''), ability.otherCosts,
+  return [ability.loyalty, costText(cost) || (ability.manaCost.length ? '{0}' : ''), ability.otherCosts,
     ability.sacrifice ? 'sacrifice' : '', /exile|discard|reveal/.exec(ability.fromHand)?.[0]].filter(Boolean).join(', ');
 }
 
@@ -274,7 +283,39 @@ function payCost(card, ability, onReady) {
 
 // ---------- Activating ----------
 
+// A second use in a turn is only by choice, as cards like The Chain Veil allow it. Minus X
+// asks for the amount. Returns false if it can't be used, or while asking.
+function canUseLoyalty(card, ability) {
+  if (!ability.isAllowed && card.loyaltyUses >= loyaltyLimit(card)) {
+    showPrompt(card, `${card.name} already used a loyalty ability this turn.`, [{
+      label: 'Use it anyway',
+      run: () => activateAbility(card, { ...ability, isAllowed: true }),
+    }]);
+    return false;
+  }
+  if (ability.loyalty.includes('X')) {
+    showPrompt(card, `${card.name}: how much is X?`, [{
+      label: 'Continue',
+      run: (x) => activateAbility(card, {
+        ...ability,
+        loyalty: ability.loyalty.replace('X', x),
+        text: ability.text.replace(/(?<!\{)\bX\b/g, x),
+      }),
+    }], 1);
+    return false;
+  }
+  const loyalty = counterCount(card, 'loyalty');
+  if (loyalty + loyaltyChange(ability) >= 0) return true;
+  announce(`${card.name} only has ${loyalty} loyalty`);
+  return false;
+}
+
+function loyaltyChange(ability) {
+  return Number(ability.loyalty.replace('\u2212', '-'));
+}
+
 function activateAbility(card, fullAbility) {
+  if (fullAbility.loyalty && !canUseLoyalty(card, fullAbility)) return;
   const usesLibrary = readLookRule(fullAbility.text, card) || readDrawRule(fullAbility.text, card);
   if (usesLibrary && (!handWindow || look || search || shuffling)) {
     announce(handWindow ? 'Finish with the library first' : 'Open the hand window first');
@@ -291,12 +332,23 @@ function activateAbility(card, fullAbility) {
       if (restriction) floatMana(card, mana, restriction);
       else changeMana(mana);
       if (ability.sacrifice) sacrificeCard(card);
-      const message = `${card.name}: ${ability.keyword || 'ability'} activated${paid ? `, paid ${paid}` : ''}`
+      const before = counterCount(card, 'loyalty');
+      if (ability.loyalty) {
+        card.loyaltyUses += 1;
+        changeCounters(card, 'loyalty', withExtraCounters(card, 'loyalty', loyaltyChange(ability), true));
+      }
+      const change = ability.loyalty && `${ability.loyalty} (loyalty ${before} \u2192 ${counterCount(card, 'loyalty')})`;
+      const message = `${card.name}: ${change || ability.keyword || 'ability'} activated${paid ? `, paid ${paid}` : ''}`
         + (ability.sacrifice ? ', sacrificed' : '')
         + (ability.fromHand ? `, ${HAND_RESULTS[ability.fromHand]}` : '')
         + (BLINKS_ITSELF.test(ability.text) && !card.token ? ', exiled and returned' : '')
         + (ability.otherCosts ? `. Also: ${ability.otherCosts}` : '');
       announce(message);
+      if (ability.loyalty) { // done like an enter ability, with a reminder of anything the app can't do
+        if (!ability.isMana) useTriggerText(card, ability.text, ability.modes, shownName(card));
+        else if (/\.\s+\S/.test(ability.text)) showReminder(card, ability.text);
+        return;
+      }
       const untapRule = readUntapRule(ability.text, card);
       if (untapRule) useUntapRule(card, untapRule);
       const lookRule = readLookRule(ability.text, card);
@@ -304,7 +356,7 @@ function activateAbility(card, fullAbility) {
       if (isExileAbility(card, ability.text)) askWhatToExile(card); // see exiled.js
       else if (lookRule) startLook(card, ability.text, lookRule);
       else if (BLINKS_ITSELF.test(ability.text)) blinkCard(card);
-      else if (readSearchRule(ability.text)) searchWith(card);
+      else if (readSearchRule(ability.text)) searchWith(card, ability.text);
       else if (drawRule) offerDraw(card, drawRule, `${message}. Drew`);
       offerDamage(card, ability.text); // see triggers.js
     };
@@ -375,7 +427,7 @@ function showAbilities(card) {
   const list = document.getElementById('ability-list');
   list.replaceChildren();
   if (!isOnBattlefield(card) || !currentFace(card)) return;
-  const { text } = withLandTypes(card, effectSources());
+  const { text } = readTappedCard(card);
   const abilities = readUntappedAbilities(text, card);
   if (!abilities.length) return;
   const title = document.createElement('p');

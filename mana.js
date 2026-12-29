@@ -162,14 +162,14 @@ function readTapAbilities(text, card, commanderColors, colorsInPlay, board) {
 // ---------- Which cards an effect is about ----------
 
 // Whether every word, like "nonland" and "permanent", describes this card.
-// Words the app doesn't understand, like "equipped", never do.
+// Words the app doesn't understand, like "modified", never do.
 function fitsWords(card, words, source) {
   const details = {
     typeLine: card.typeLineNow ?? printedTypeLine(card),
     colors: card.data.colors || [],
   };
   return words.length > 0 && words.every((word) => {
-    if (/^enchanted$/i.test(word)) return source.attachedTo === card;
+    if (/^(?:enchanted|equipped)$/i.test(word)) return source.attachedTo === card;
     if (/^other$/i.test(word)) return card !== source;
     if (/^token$/i.test(word)) return card.token;
     if (/^nontoken$/i.test(word)) return !card.token;

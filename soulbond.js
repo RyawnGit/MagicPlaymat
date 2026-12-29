@@ -112,6 +112,7 @@ function cardsEntered(entered, isBeingCast = false, castFrom = null) {
     entered.forEach((card) => {
       card.castFrom = castFrom;
       card.castX = null;
+      card.paidLife = 0;
       if (!castFrom) card.extraCosts = {};
       useEnterAbilities(card);
     });

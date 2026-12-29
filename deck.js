@@ -147,6 +147,7 @@ function toCard(scryfallCard) {
       manaCost: face.mana_cost ?? '',
       power: face.power ?? null,
       toughness: face.toughness ?? null,
+      loyalty: face.loyalty ?? null,
     })),
     colorIdentity: scryfallCard.color_identity ?? [],
     colors: front.colors ?? [],
@@ -450,7 +451,8 @@ function savedDeckNames() {
 // Decks saved by an older version lack some card details. This looks the same
 // printings up again, using the Scryfall ID in each image address.
 async function updateSavedDeck(deck) {
-  const isOld = (card) => card.tokens === undefined || card.faces?.[0]?.manaCost === undefined;
+  const isOld = (card) => card.tokens === undefined || card.faces?.[0]?.manaCost === undefined
+    || card.faces.some((face) => /\bPlaneswalker\b/.test(face.typeLine) && face.loyalty === undefined);
   if (![...deck.commanders, ...deck.library].some(isOld)) return deck;
 
   const idOf = (card) => card.image.match(/([0-9a-f-]{36})\.jpg/)?.[1];

@@ -10,7 +10,7 @@ A Magic: The Gathering playmat, captured by OBS and sent to SpellTable as the ca
 - Two windows. Cards can be dragged between them. Each saved deck keeps its own look.
 - Playmat window (index.html): the playmat is exactly 1280x720. This is what OBS shows.
 - Hand window: opened by the playmat page. Private: its hand cards and import panel
-  must never appear on the playmat. Also lists other players' effects, builds the stack (only when needed), and shows the last card clicked, or any card searched for, on its right.
+  must never appear on the playmat. Also lists other players' effects, builds the stack (only when needed), and shows the last card clicked, or any card searched for, on its right. A searched card can be dragged out as another player's: marked Borrowed, and asking how it came.
 
 ## Interaction
 - No game action happens in private: the playmat must show that it happened.
@@ -22,7 +22,7 @@ A Magic: The Gathering playmat, captured by OBS and sent to SpellTable as the ca
 - A single click only selects a card, for the next library search, A, T or Q. A uses its ability, tapping it if needed, or from the hand (cycling, channel, Elvish Spirit Guide), asking only in the hand window.
 - T opens the selected card's menu: use its abilities, make its tokens, copy it, or find any card to
   become or take. Off the playmat, tokens and taken cards vanish and copies revert.
-  Q adds counters: ones your cards mention first, then a search. Mana counts them. Soulbond asks for a creature to pair when either enters, and gives both its ability. Agatha's Soul Cauldron asks what to exile, and creatures with +1/+1 counters get those cards' abilities. Chrome Mox asks for a hand card to be dragged to exile, and only adds that card's colours.
+  Q adds counters: ones your cards mention first, then a search. Mana counts them. Soulbond asks for a creature to pair when either enters, and gives both its ability. Agatha's Soul Cauldron asks what to exile, and creatures with +1/+1 counters get those cards' abilities. Chrome Mox asks for a hand card to be dragged to exile, and only adds that card's colours. Marvin has the activated abilities of your other creatures. Planeswalkers enter with their loyalty, and A or T uses their abilities, which change it. At 0 a reminder says to drag it to the graveyard. A second use since Next turn asks first, and Doubling Season, Hardened Scales etc. add to counters the app places, but not ones added by hand with Q.
 - Tapping any card adds its mana: own, granted, counted (Gaea's Cradle) or extra (Kinnan), and pays its costs. Without enough mana, any cost waits while you tap cards for it.
   It's sacrificed only if the ability says so. Mana empties each phase, unless kept. Mana with limits (Food Chain) floats under its card.
   Abilities ask how to pay, less any reductions (Training Grounds). Clicking a playmat mana symbol spends 1.

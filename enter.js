@@ -138,22 +138,22 @@ function readCounters(text, card, name, it = card) {
   });
 
   const isSelf = /^this \w+/i.test(place) || place.toLowerCase().startsWith(name.split(',')[0].toLowerCase());
-  if (isSelf) return add((amount) => changeCounters(card, counter, amount));
+  if (isSelf) return add((amount) => putCounters(card, counter, amount));
   const isIt = (/^(?:it|him|her)\b/i.test(place) || (it !== card && /^that (?:creature|permanent|token|land|artifact)\b/i.test(place)))
     && !/\btarget\b/i.test(text.slice(0, match.index));
-  if (isIt) return add((amount) => { if (cards.includes(it)) changeCounters(it, counter, amount); });
+  if (isIt) return add((amount) => { if (cards.includes(it)) putCounters(it, counter, amount); });
   if (/\bopponent|\bdon't control/i.test(place)) return null; // the app can't see those
 
   const each = place.match(/^each (other )?(.+?) you control/i);
   if (each && isClearSubject(each[2])) {
     return add((amount) => cardsInPlay(each[2], card, Boolean(each[1]))
-      .forEach((other) => changeCounters(other, counter, amount)));
+      .forEach((other) => putCounters(other, counter, amount)));
   }
   const target = place.match(/^(?:each of )?((?:[\w-]+ ){0,4}?)target (.+)/i);
   if (!target) return null;
   return add((amount) => pickCards(card, cardsInPlay(trimSubject(target[2]), card, /\bother|\banother/i.test(target[1])),
     readTargetCount(target[1]), `for ${amount} ${counter} counter${amount === 1 ? '' : 's'}`,
-    (other) => changeCounters(other, counter, amount)));
+    (other) => putCounters(other, counter, amount)));
 }
 
 function readEarthbend(text, card) {
@@ -371,7 +371,7 @@ function readEnterTriggers(lines, name) {
 function readEnterActions(fullText, card, name, it) {
   const text = fullText.replace(/"[^"]*"/g, '');
   const style = searchStyle(text);
-  if (style) return [{ start: 0, part: text, isAsked: style === 'ask', run: () => searchWith(card) }];
+  if (style) return [{ start: 0, part: text, isAsked: style === 'ask', run: () => searchWith(card, text) }];
   if (readLookRule(text, card)) {
     return [{
       start: text.search(/\blook at the top\b|\bscry\b|\bsurveil\b/i),
@@ -419,7 +419,7 @@ function addEnterCounters(card, line, name) {
   const counter = match[3].toLowerCase();
   if (!COUNTER_NAMES.includes(counter)) return;
   whenFree(card, () => withAmount(card, `how many ${counter} counters?`, readAmount(match[2], match[4], card),
-    (amount) => changeCounters(card, counter, amount)));
+    (amount) => putCounters(card, counter, amount)));
 }
 
 // Does what a trigger says after its first comma, with any choices listed below it.
@@ -442,6 +442,7 @@ function useTriggerText(card, text, modes, name, it = card) {
 function useEnterAbilities(card) {
   const face = currentFace(card);
   if (!face || !isOnBattlefield(card)) return;
+  startLoyalty(card); // see counters.js
   const name = shownName(card); // see triggers.js
   const lines = face.text.replace(/\([^)]*\)/g, '').split('\n').map((line) => line.trim());
 

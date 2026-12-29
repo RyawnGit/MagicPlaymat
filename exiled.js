@@ -1,7 +1,7 @@
 // Cards that exile others and share their abilities, like Agatha's Soul Cauldron, or use
-// their colours, like Chrome Mox. A card
-// it exiled goes to the exile pile with exiledWith set to it, and the playmat lists them
-// on it. Uses functions from app.js, abilities.js, enter.js, mana.js, tokens.js and untap.js.
+// their colours, like Chrome Mox. A card it exiled goes to the exile pile with exiledWith set
+// to it, and the playmat lists them on it. Also cards with the abilities of others in play,
+// like Marvin. Uses functions from app.js, abilities.js, enter.js, mana.js, tokens.js and untap.js.
 
 // "Creatures you control with +1/+1 counters on them have all activated abilities of all
 // creature cards exiled with Agatha's Soul Cauldron." The parts are who, and which cards.
@@ -19,13 +19,16 @@ function fitsExileKind(data, kind) {
 
 // ---------- Sharing abilities ----------
 
-// The activated abilities in a card's text. Its own name becomes "this creature", as
-// that's what it means on the creature that gets the ability.
-function activatedLines(data) {
-  const name = data.name.split(' // ')[0];
+// The activated abilities in a card's text, which is its front's unless another is given.
+// Its own name becomes "this creature", as that's what it means on the creature that gets
+// the ability.
+function activatedLines(data, text = data.faces?.[0].text ?? '', isBack = false) {
+  const names = data.name.split(' // ');
+  const name = (isBack && names[1]) || names[0];
   const pattern = [name, name.split(',')[0]]
     .map((words) => words.replace(/[^\p{L}\p{N}\s]/gu, '.')).join('|');
-  return (data.faces?.[0].text ?? '').replace(/\([^)]*\)/g, '')
+  return text.replace(/^\((\{T\}[^)]*)\)$/gm, '$1') // a basic land's ability is only in brackets
+    .replace(/\([^)]*\)/g, '')
     .replace(new RegExp(`(?<![\\p{L}\\p{N}])(?:${pattern})(?![\\p{L}\\p{N}])`, 'gu'), 'this creature')
     .split('\n').map((line) => line.trim())
     .filter((line) => TAP_ABILITY.test(line) || readUntappedAbilities(line, { name }).length);
@@ -41,6 +44,38 @@ function exiledAbilities(card, sources) {
       .flatMap(([, , kind]) => exiled.filter(({ data }) => fitsExileKind(data, kind)))
       .flatMap(({ data }) => activatedLines(data));
   }))];
+}
+
+// "Marvin has all activated abilities of creatures you control that don't have the same name
+// as this creature." The parts are who has them, whose they are, and whether names matter.
+const BORROWS_ABILITIES = /^(?:[^".]* \u2014 )?(?:as long as [^,]+ is on the battlefield, )?([^".]+?) has all activated abilities of (?:all |each )?([^".]+?)( that don't have the same name as this \w+)?\.(?:\s|$)/i;
+
+// The cards whose abilities this one has, as { card, lines }. Only the player's own cards
+// count, as the app can't see the others.
+function findLenders(card, board) {
+  const inPlay = board.inPlay.filter((other) => !other.notEntered); // not ones only being shown
+  return linesOf(card).flatMap((line) => {
+    const [, subject, phrase, isByName] = line.match(BORROWS_ABILITIES) || [];
+    if (!subject || !(/^it$/i.test(subject) || isAboutItself(subject, card.name))) return [];
+    const whose = phrase.replace(/ in all graveyards$/i, ' in your graveyard');
+    const hasPlace = /(?:you control|on the battlefield|in your graveyard)$/i.test(whose);
+    const group = findGroup(hasPlace ? whose : `${whose} you control`, true, card, { ...board, inPlay });
+    return (group?.found ?? [])
+      .filter((other) => other !== card && !(isByName && other.name === card.name))
+      .map((other) => ({
+        card: other,
+        // In play, it also has any abilities other cards give it.
+        lines: other.pile ? activatedLines(other.data) : activatedLines(other.data,
+          `${withLandTypes(other, board.sources).text}\n${grantedAbilities(other, board.sources)}`, other.flipped),
+      }));
+  });
+}
+
+// Those abilities, one per line, without repeats or any it already has.
+function borrowedAbilities(card, board, ownText) {
+  const own = ownText.split('\n');
+  const lines = findLenders(card, board).flatMap((lender) => lender.lines);
+  return [...new Set(lines)].filter((line) => !own.includes(line)).join('\n');
 }
 
 // Lists what a card has exiled, on the playmat.

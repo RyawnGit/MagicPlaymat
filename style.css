@@ -163,22 +163,6 @@ body {
   vertical-align: top;
 }
 
-/* Marks tokens, copies and other players' cards. */
-.card-side {
-  position: relative;
-}
-
-.badge {
-  position: absolute;
-  bottom: 4px;
-  left: 4px;
-  padding: 1px 5px;
-  border-radius: 4px;
-  background: #ffd84a;
-  color: #000;
-  font: bold 11px/15px system-ui, sans-serif;
-}
-
 /* A card's own bonus, like Sisay's, and the size it makes. Covers its printed size. */
 .card-size {
   position: absolute;
@@ -191,6 +175,14 @@ body {
   font: bold 13px/14px system-ui, sans-serif;
   text-align: center;
   white-space: pre;
+}
+
+/* A planeswalker's loyalty, over its printed number. */
+.card-size.loyalty {
+  min-width: 28px;
+  color: #fff;
+  font-size: 18px;
+  line-height: 20px;
 }
 
 /* Stays upright when its card is tapped. */

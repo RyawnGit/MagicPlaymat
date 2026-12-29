@@ -42,7 +42,9 @@ function showCounters(card) {
   updateBonuses(); // the size showing includes counters
   const box = card.elements.playmat?.querySelector('.counters');
   if (!box) return;
-  box.replaceChildren(...Object.entries(card.counters).map(([name, count]) => {
+  // Loyalty shows over its printed number instead, see showBonus in count.js.
+  const shown = Object.entries(card.counters).filter(([name]) => name !== 'loyalty' || !isPlaneswalker(card));
+  box.replaceChildren(...shown.map(([name, count]) => {
     const counter = document.createElement('div');
     const oval = document.createElement('span');
     oval.className = 'counter-name';
@@ -67,11 +69,93 @@ function changeCounters(card, name, change) {
   else delete card.counters[name];
   showCounters(card);
   if (count !== before) announce(`${card.name}: ${name} counters ${before} \u2192 ${count}`);
+  if (name === 'loyalty' && before && !count) remindNoLoyalty(card);
+}
+
+// ---------- Loyalty ----------
+
+function isPlaneswalker(card) {
+  return /\bPlaneswalker\b/.test(currentFace(card)?.typeLine);
+}
+
+// "If an effect would put one or more counters on a permanent you control, it puts twice that
+// many" (Doubling Season), or "that many plus one". The parts are what puts them, which kind,
+// on what, and how many. Ones about effects leave out costs.
+const EXTRA_COUNTERS = /^if (?:(an effect|you) would put one or more (?:(\S+) )?counters on|one or more (?:(\S+) )?counters would be put on) ([^.]+?), (?:it puts |put )?(twice that many|that many plus one)\b/i;
+
+// Whether words like "a creature or Vehicle you control" are about this card.
+function getsExtraCounters(card, subject, source) {
+  if (isAboutItself(subject, source.name)) return card === source;
+  const words = subject.replace(/ (?:you control|your team controls)\b/gi, '').replace(/^another /i, 'other ');
+  const typesBefore = card.typeLineNow;
+  card.typeLineNow = withLandTypes(card, effectSources()).typeLine; // an earthbent land is a creature
+  const fits = isOneOf(card, words, source);
+  card.typeLineNow = typesBefore;
+  return fits;
+}
+
+// How many counters are really added, showing which cards added more. Adding one before
+// doubling gives the most.
+function withExtraCounters(card, name, amount, isCost = false) {
+  if (amount <= 0 || !isOnBattlefield(card) || !currentFace(card)) return amount;
+  const extras = cards.filter((source) => isOnBattlefield(source) && !source.notEntered
+    && !/\bClass\b/.test(currentFace(source)?.typeLine)) // its level isn't known
+    .flatMap((source) => linesOf(source).map((line) => ({ source, match: line.match(EXTRA_COUNTERS) })))
+    .filter(({ source, match }) => {
+      if (!match) return false;
+      const [, who, kind, otherKind, subject] = match;
+      const onlyKind = kind || otherKind;
+      return !(isCost && /effect/i.test(who)) && (!onlyKind || onlyKind.toLowerCase() === name)
+        && getsExtraCounters(card, subject, source);
+    })
+    .map(({ source, match }) => ({ source, doubles: /twice/i.test(match[5]) }));
+  extras.sort((a, b) => a.doubles - b.doubles);
+  const what = name === 'loyalty' ? name : `${name} counters`;
+  showManaNotes(card, extras.map(({ source, doubles }) => ({ source, text: doubles ? `\u00d72 ${what}` : `1 more: ${what}` })));
+  return extras.reduce((total, { doubles }) => (doubles ? total * 2 : total + 1), amount);
+}
+
+// For counters that a card's text puts on, rather than the player by hand.
+function putCounters(card, name, amount) {
+  changeCounters(card, name, withExtraCounters(card, name, amount));
+}
+
+// How often a planeswalker can be used each turn: twice with Oath of Teferi.
+function loyaltyLimit(card) {
+  const isTwice = effectSources().filter((source) => !source.foreign).some((source) => linesOf(source).some((line) => {
+    const whose = line.match(/^you may activate the loyalty abilities of (.+?) twice each turn\b/i)?.[1];
+    return whose && (whose === 'planeswalkers you control' || (source === card && isAboutItself(whose, card.name)));
+  }));
+  return isTwice ? 2 : 1;
+}
+
+// Gives a planeswalker its starting loyalty, unless it has some already.
+function startLoyalty(card) {
+  if (!isPlaneswalker(card) || !isOnBattlefield(card) || counterCount(card, 'loyalty')) return;
+  const { loyalty, text } = currentFace(card);
+  let amount = loyalty === 'X' ? card.castX || 0 : Number(loyalty) || 0;
+  // Compleated ones have two less if life was paid, or for each time it was.
+  if (card.paidLife && /^Compleated\b/m.test(text)) {
+    amount -= /\bfor each\b[^.]*\bpaid with life\b/i.test(text) ? card.paidLife : 2;
+  }
+  if (amount <= 0) return;
+  card.counters.loyalty = withExtraCounters(card, 'loyalty', amount);
+  showCounters(card);
+}
+
+// Cards only move by dragging, so this says when a planeswalker has to. It waits, so
+// what its last ability does can be finished first.
+function remindNoLoyalty(card) {
+  whenFree(card, () => {
+    if (!isPlaneswalker(card) || !isOnBattlefield(card) || counterCount(card, 'loyalty')) return;
+    const words = 'No loyalty left, so drag it to the graveyard.';
+    showReminder(card, [reminders.get(card)?.text, words].filter(Boolean).join(' '));
+  });
 }
 
 function earthbend(card, amount) {
   card.earthbent = true;
-  changeCounters(card, '+1/+1', amount);
+  putCounters(card, '+1/+1', amount);
   announce(`Earthbend ${amount}: ${card.name} is a creature`);
 }
 
@@ -79,6 +163,7 @@ function earthbend(card, amount) {
 function clearCounters(card) {
   card.counters = {};
   card.earthbent = false;
+  card.loyaltyUses = 0;
   showCounters(card);
 }
 

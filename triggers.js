@@ -241,7 +241,7 @@ function fitsTarget(card, spell, words, watcher) {
 // and the command zone.
 function fitsCast(card, spell, subject, watcher) {
   if (/\byou don't own\b|\bfrom (?:exile|(?:your|a) graveyard)$/i.test(subject)) return false;
-  const isFromHand = card.castFrom !== 'command';
+  const isFromHand = !['command', 'exile'].includes(card.castFrom);
   if (/ from your hand$/i.test(subject) && !isFromHand) return false;
   if (/ from anywhere other than your hand$/i.test(subject) && isFromHand) return false;
   if (/ with \{X\} in its mana cost\b/i.test(subject) && !spell.manaCost?.includes('{X}')) return false;

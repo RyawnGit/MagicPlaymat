@@ -58,10 +58,18 @@ function ownBonus(card) {
   return bonus;
 }
 
-// Shows the bonus and the size it makes on the card, over its printed size.
+// Shows the bonus and the size it makes on the card, over its printed size. On a
+// planeswalker, it's the loyalty instead.
 function showBonus(card) {
   const label = card.elements.playmat?.querySelector('.card-size');
   if (!label) return;
+  const hasLoyalty = isPlaneswalker(card) && isOnBattlefield(card);
+  label.classList.toggle('loyalty', hasLoyalty);
+  if (hasLoyalty) {
+    label.hidden = false;
+    label.textContent = counterCount(card, 'loyalty');
+    return;
+  }
   const { power, toughness } = ownBonus(card);
   const signed = (number) => (number < 0 ? number : `+${number}`);
   label.hidden = !power && !toughness;

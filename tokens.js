@@ -165,6 +165,7 @@ function becomeCard(card, data) {
   closeTokenMenu();
   enteringCopy = null;
   if (isEntering) cardsEntered([card], false, card.castFrom);
+  else startLoyalty(card);
 }
 
 function turnBack(card) {
@@ -208,7 +209,11 @@ function createPicture(data, onClick) {
 }
 
 async function showTokens(card) {
-  const ids = [...new Set(card.data.tokens || [])];
+  // Also those of abilities it has from other cards, like Marvin's.
+  const lenders = isOnBattlefield(card) && currentFace(card) ? findLenders(card, currentBoard()) : [];
+  const borrowed = lenders.filter(({ lines }) => lines.some((line) => /\bcreate/i.test(line)))
+    .flatMap((lender) => lender.card.data.tokens || []);
+  const ids = [...new Set([...(card.data.tokens || []), ...borrowed])];
   tokenList.replaceChildren();
   tokenStatus.textContent = ids.length ? 'Loading tokens...' : 'This card makes no tokens of its own.';
   if (!ids.length) return;
