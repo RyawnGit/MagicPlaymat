@@ -1702,6 +1702,13 @@ function setUpSearch(find) {
     return option;
   }
 
+  // Shows a large picture of the chosen card beside the list, see inspect.js.
+  function showChosen() {
+    const chosen = results.selectedIndex === -1 ? null : library.find((card) => card.name === results.value);
+    tutorButton.disabled = !chosen;
+    if (chosen) inspectTutored(chosen);
+  }
+
   // Lists names alphabetically, so the library's order stays unknown. Cards the
   // source can find are highlighted and listed first.
   function showResults() {
@@ -1729,7 +1736,7 @@ function setUpSearch(find) {
       return option;
     }));
     results.selectedIndex = query && names.length ? 0 : -1;
-    tutorButton.disabled = results.selectedIndex === -1;
+    showChosen();
   }
 
   // Fills in the settings from the chosen card's rules text.
@@ -1782,9 +1789,7 @@ function setUpSearch(find) {
     if (search) changeSearch({ shuffleAfter: shuffleInput.checked });
   });
   text.addEventListener('input', showResults);
-  results.addEventListener('change', () => {
-    tutorButton.disabled = results.selectedIndex === -1;
-  });
+  results.addEventListener('change', showChosen);
   tutorButton.addEventListener('click', () => {
     tutor(results.value);
     if (!search) return;
@@ -1797,6 +1802,16 @@ function setUpSearch(find) {
     if (e.target.closest('option')) tutorButton.click();
   });
   find('finish-search').addEventListener('click', finishSearch);
+
+  // Shows the hand behind the panel until the button is let go, wherever the mouse is.
+  const peekButton = find('peek-hand');
+  peekButton.addEventListener('mousedown', (e) => e.preventDefault()); // keeps the search box ready to type in
+  peekButton.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    peekButton.setPointerCapture(e.pointerId);
+    find('search-panel').classList.add('see-through');
+  });
+  peekButton.addEventListener('lostpointercapture', () => find('search-panel').classList.remove('see-through'));
 }
 
 function setUpColors(find) {

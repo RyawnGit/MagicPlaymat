@@ -1,15 +1,27 @@
 // The inspect area on the right of the hand window: a large picture of the last
-// card clicked, or of any card found with its search bar. It's only for reading,
+// card clicked, chosen in the Tutor list, or found with its search bar. It's only for reading,
 // so nothing here appears on the playmat. Uses functions from app.js and tokens.js.
 
 let inspected = null; // the card showing: one in the game, or { data } for one searched for
+let beforeSearch = null; // what to go back to when the search bar is cleared
 let showInspected = () => {}; // draws the picture. Set each time the hand window opens.
 let clearInspectSearch = () => {};
+let isInspectSearching = () => false; // whether anything is in the search bar
 
 // Shows a card from the game, or nothing with null.
 function inspect(card) {
-  inspected = card;
+  beforeSearch = card;
   clearInspectSearch();
+  inspected = card;
+  showInspected();
+}
+
+// Shows the card chosen in the Tutor list, unless the search bar is being used. Then it
+// shows once that's cleared.
+function inspectTutored(data) {
+  beforeSearch = { data };
+  if (isInspectSearching()) return;
+  inspected = beforeSearch;
   showInspected();
 }
 
@@ -21,6 +33,7 @@ function handWidth() {
 function setUpInspect(find) {
   const picture = find('inspect-picture');
   const text = find('inspect-text');
+  const clearButton = find('inspect-clear');
   const matches = find('inspect-matches');
   let found = [];
   let timer = 0;
@@ -65,12 +78,26 @@ function setUpInspect(find) {
   clearInspectSearch = () => {
     stopSearch();
     text.value = '';
+    clearButton.disabled = true;
   };
+  isInspectSearching = () => text.value.trim() !== '';
+
+  function goBack() {
+    inspected = beforeSearch;
+    showInspected();
+  }
+  clearButton.addEventListener('click', () => {
+    clearInspectSearch();
+    goBack();
+    text.focus();
+  });
 
   text.addEventListener('input', () => {
     stopSearch();
     const thisSearch = latest;
     const query = text.value.trim();
+    clearButton.disabled = !text.value;
+    if (!query) goBack();
     if (query.length < 2) return;
     timer = setTimeout(async () => {
       showMatches(['Searching...'], true);
@@ -91,6 +118,6 @@ function setUpInspect(find) {
   });
   matches.addEventListener('change', showMatch);
 
-  stopSearch();
+  clearInspectSearch();
   showInspected();
 }

@@ -585,6 +585,11 @@
         display: none;
       }
 
+      /* Shows the hand behind it, but still covers it, so nothing there is clicked. */
+      .panel.see-through {
+        opacity: 0;
+      }
+
       .panel p {
         margin: 0;
       }
@@ -626,6 +631,16 @@
 
       #inspect [hidden] {
         display: none;
+      }
+
+      #inspect-search {
+        display: flex;
+        gap: 6px;
+      }
+
+      #inspect-text {
+        flex: 1;
+        min-width: 0;
       }
 
       #inspect input,
@@ -837,7 +852,10 @@
         <img id="inspect-picture" alt="" draggable="false" hidden>
         <p id="inspect-tip">Click a card to see it here. Press A to use its ability from your hand.</p>
       </div>
-      <input id="inspect-text" autocomplete="off" spellcheck="false" aria-label="Find any card" placeholder="Search for any card">
+      <div id="inspect-search">
+        <input id="inspect-text" autocomplete="off" spellcheck="false" aria-label="Find any card" placeholder="Search for any card">
+        <button id="inspect-clear" type="button" title="Clear the search" aria-label="Clear the search" disabled>&#x2715;</button>
+      </div>
       <select id="inspect-matches" aria-label="Matching cards" hidden></select>
     </div>
 
@@ -876,6 +894,7 @@
         <div>
           <button id="tutor" class="primary" type="button">Tutor</button>
           <button id="finish-search" type="button">Finish search</button>
+          <button id="peek-hand" type="button">Hold to see hand</button>
         </div>
         <p id="search-tip"></p>
       </div>
