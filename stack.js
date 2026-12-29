@@ -8,7 +8,7 @@
 const PLAYERS_KEY = 'playmat-players'; // the names given to the players
 const DEFAULT_PLAYERS = ['Me', 'Player 2', 'Player 3', 'Player 4'];
 const PLAYER_COLORS = ['#6fd3ff', '#ff9d6f', '#9be36f', '#e39bff'];
-const MAX_STACK_ROWS = 6; // shown on the playmat under the next one to resolve
+const MAX_STACK_ROWS = 9; // shown on the playmat under the next one to resolve
 const COMMON_TRIGGERS = [
   'Rhystic Study', 'Mystic Remora', 'Esper Sentinel', 'Smothering Tithe', 'Orcish Bowmasters',
   'Faerie Mastermind', 'Trouble in Pairs', 'Consecrated Sphinx', 'Archivist of Oghma',
@@ -18,6 +18,7 @@ const COMMON_TRIGGERS = [
 ];
 
 const stackBox = document.getElementById('stack');
+const stackText = document.getElementById('stack-text'); // for the row being hovered over
 const savedPlayers = readSaved(PLAYERS_KEY);
 const players = DEFAULT_PLAYERS.map((name, i) => savedPlayers?.[i] || name);
 const commonImages = new Map(); // name -> picture, loaded when the panel first opens
@@ -149,54 +150,67 @@ function createUpButton(index) {
   return button;
 }
 
-function createStackRow({ item, count, first }, i, groups) {
-  const isNext = i === 0;
-  const row = createPart(document, 'div', isNext ? 'stack-row stack-next' : 'stack-row');
-  const order = count > 1 ? `${first}\u2013${first + count - 1}` : String(first);
-  row.append(createPart(document, 'span', 'stack-order', order));
+// The top of the card, which has its name on it. Hovering over it shows the rest.
+function createStackRow({ item, count }, i, groups) {
+  const row = createPart(document, 'div', 'stack-row');
+  const top = createPart(document, 'div', 'stack-top', item.image ? '' : item.name);
+  top.style.borderColor = PLAYER_COLORS[item.player];
   if (item.image) {
     const image = createPart(document, 'img', '');
     image.src = item.image;
-    image.alt = '';
+    image.alt = item.name;
     image.draggable = false; // so dragging it moves the whole stack
-    row.append(image);
+    top.append(image);
   }
-  const details = createPart(document, 'div', 'stack-details');
-  const player = createPart(document, 'span', 'stack-player', players[item.player]);
-  player.style.background = PLAYER_COLORS[item.player];
-  details.append(
-    createPart(document, 'strong', '', item.name + (count > 1 ? ` \u00d7${count}` : '')),
-    player,
-    ` ${item.kind}`
-  );
-  row.append(details);
-  if (item.text) row.title = item.text;
-  if (item.run && !isNext && canSwap(groups[i - 1].item, item)) row.append(createUpButton(i));
+  if (count > 1) top.append(createPart(document, 'span', 'stack-count', `\u00d7${count}`));
+  row.append(top);
+  if (item.run && i > 0 && canSwap(groups[i - 1].item, item)) row.append(createUpButton(i));
+  row.addEventListener('pointerenter', () => showStackText(item));
+  row.addEventListener('pointerleave', () => { stackText.hidden = true; });
   return row;
+}
+
+function showStackText(item) {
+  if (stackDrag) return;
+  const text = createPart(document, 'p', '');
+  showWithSymbols(text, capitalize(item.text ?? ''));
+  stackText.replaceChildren(
+    createPart(document, 'strong', '', item.name),
+    createPart(document, 'span', '', ` ${players[item.player]}, ${item.kind.toLowerCase()}`),
+    ...(item.text ? [text] : [])
+  );
+  stackText.hidden = false;
+  arrangeBoxes(); // see boxes.js
 }
 
 function showStack() {
   const groups = stackGroups();
   const shown = groups.slice(0, MAX_STACK_ROWS + 1);
   const hidden = groups.slice(shown.length).reduce((sum, { count }) => sum + count, 0);
-  const isMine = Boolean(stack.at(-1)?.run); // only your own can be resolved from the playmat
-  const buttons = createPart(document, 'div', 'stack-buttons');
-  if (isMine) buttons.append(createButton('Resolve', resolveTop), createButton('Resolve all', resolveAll));
-  stackBox.classList.toggle('compact', isMine);
+  const title = createPart(document, 'div', 'stack-title');
+  title.append(createPart(document, 'strong', '', `Stack ${stack.length}`));
+  if (stack.at(-1)?.run) { // only your own can be resolved from the playmat
+    const all = createButton('All', resolveAll);
+    all.title = 'Resolve all';
+    title.append(createButton('Resolve', resolveTop), all);
+  }
+  stackText.hidden = true; // what it was about may be gone
   stackBox.hidden = !stack.length;
   stackBox.replaceChildren(
-    createPart(document, 'p', '', `Stack: ${stack.length} \u00b7 top resolves first`),
+    title,
     ...shown.map((group, i) => createStackRow(group, i, shown)),
-    ...(hidden ? [createPart(document, 'p', '', `and ${hidden} more below`)] : []),
-    ...(isMine ? [buttons] : [])
+    ...(hidden ? [createPart(document, 'p', '', `and ${hidden} more below`)] : [])
   );
   keepStackInside();
 }
 
 function keepStackInside() {
   if (stackBox.hidden) return;
-  stackBox.style.left = `${clamp(stackBox.offsetLeft, 0, PLAYMAT_WIDTH - stackBox.offsetWidth)}px`;
-  stackBox.style.top = `${clamp(stackBox.offsetTop, 0, Math.max(0, PLAYMAT_HEIGHT - stackBox.offsetHeight))}px`;
+  // Clear of the mana and the turn too, see boxes.js.
+  const { left, top } = findClearPlace(rectOf(stackBox), cornerBoxes.filter(isShown).map(rectOf));
+  stackBox.style.left = `${left}px`;
+  stackBox.style.top = `${top}px`;
+  arrangeBoxes(); // the others follow it
 }
 
 // It can be dragged out of the way of the cards under it.
@@ -204,6 +218,7 @@ let stackDrag = null;
 
 stackBox.addEventListener('pointerdown', (e) => {
   if (e.button !== 0 || e.target.closest('button')) return;
+  stackText.hidden = true;
   stackDrag = { x: e.pageX - stackBox.offsetLeft, y: e.pageY - stackBox.offsetTop };
   stackBox.setPointerCapture(e.pointerId);
 });
@@ -289,7 +304,7 @@ function setUpStack(find) {
       const label = createPart(doc, 'span', '',
         `${first}. ${item.name}${count > 1 ? ` \u00d7${count}` : ''} \u00b7 ${players[item.player]}`);
       label.style.color = PLAYER_COLORS[item.player];
-      if (item.text) label.append(createPart(doc, 'small', '', shorten(item.text, 90)));
+      if (item.text) label.append(createPart(doc, 'small', '', shorten(capitalize(item.text), 90)));
       const up = createUpButton(i);
       up.disabled = i === 0 || !canSwap(groups[i - 1].item, item);
       if (up.disabled) up.title = 'Only triggers that happened at the same time can swap';

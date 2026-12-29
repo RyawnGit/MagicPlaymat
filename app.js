@@ -417,9 +417,9 @@ function showPrompt(card, question, choices, startAmount = null) {
   }
   // Above the card if it's low on the playmat, otherwise below it.
   const isLow = y > PLAYMAT_HEIGHT / 2 - CARD_HEIGHT / 2;
-  promptBox.style.left = `${clamp(x + CARD_WIDTH / 2 - 120, 10, PLAYMAT_WIDTH - 250)}px`;
-  promptBox.style.top = isLow ? 'auto' : `${y + CARD_HEIGHT - 15}px`;
-  promptBox.style.bottom = isLow ? `${PLAYMAT_HEIGHT - y - 15}px` : 'auto';
+  const left = clamp(x + CARD_WIDTH / 2 - 120, 10, PLAYMAT_WIDTH - 250);
+  homes.set(promptBox, isLow ? { left, bottom: y + 15 } : { left, top: y + CARD_HEIGHT - 15 });
+  arrangeBoxes(); // see boxes.js
 }
 
 // Adds up mana like { G: 2 }, leaving out colours with none.
@@ -974,6 +974,7 @@ function dropCard(card, target) {
     return;
   }
 
+  const wasInPlay = isOnBattlefield(card) && !card.notEntered;
   const cameFromLibrary = card.inLibrary;
   const cameFromHand = card.zone === 'hand';
   const wasInHand = cameFromHand || card.handDown;
@@ -997,7 +998,7 @@ function dropCard(card, target) {
     announce(`Revealed ${card.name} from the top of the library`);
   }
   if (wasInHand && pile === 'exile') imprintCard(card); // for Chrome Mox, see exiled.js
-  if (!pile && card.zone === 'playmat' && !isRevealed) attachWhereDropped(card); // see attach.js
+  if (!pile && card.zone === 'playmat' && !isRevealed) attachWhereDropped(card, wasInPlay); // see attach.js
 }
 
 function addElement(card, zone) {

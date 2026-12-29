@@ -1,9 +1,9 @@
-// Attaches Auras to other cards. An attached Aura sits behind its card with its
+// Attaches Auras and Equipment to other cards. An attached one sits behind its card with its
 // name showing, and moves with it. Uses functions from app.js, mana.js and triggers.js.
 
 const ATTACH_STEP = 30; // how much of each attached card shows
 
-let attaching = null; // the Aura waiting for a card to be clicked
+let attaching = null; // the Aura or Equipment waiting for a card to be clicked
 
 function isOnBattlefield(card) {
   return card.zone === 'playmat' && !card.pile && !card.inLibrary && !card.faceDown && !card.given;
@@ -13,12 +13,12 @@ function attachedCards(host) {
   return cards.filter((card) => card.attachedTo === host);
 }
 
-// The Attach button shows on Auras in play that aren't attached to anything.
+// The Attach button shows on Auras and Equipment in play that aren't attached to anything.
 function updateAttachButton(card) {
   const button = card.elements.playmat?.querySelector('.attach');
   if (!button) return;
-  const isAura = /\bAura\b/.test(currentFace(card)?.typeLine);
-  button.hidden = !isAura || !isOnBattlefield(card) || Boolean(card.attachedTo);
+  const canAttach = /\b(?:Aura|Equipment)\b/.test(currentFace(card)?.typeLine);
+  button.hidden = !canAttach || !isOnBattlefield(card) || Boolean(card.attachedTo);
   button.textContent = card === attaching ? 'Cancel' : 'Attach';
 }
 
@@ -56,9 +56,11 @@ function attach(aura, host) {
 }
 
 // An Aura dropped on something it can enchant is attached to it. The closest one counts.
-function attachWhereDropped(aura) {
+// Equipment works too, once it's in play.
+function attachWhereDropped(aura, wasInPlay) {
   const face = currentFace(aura);
-  const kind = /\bAura\b/.test(face?.typeLine) && face.text.match(/^enchant ([^(\n]+)/im)?.[1].trim();
+  const kind = (/\bAura\b/.test(face?.typeLine) && face.text.match(/^enchant ([^(\n]+)/im)?.[1].trim())
+    || (wasInPlay && /\bEquipment\b/.test(face?.typeLine) && 'creature you control');
   if (!kind) return;
   const distance = (card) => Math.hypot(card.x - aura.x, card.y - aura.y);
   const [host] = cards.filter((card) => card !== aura && isOnBattlefield(card)

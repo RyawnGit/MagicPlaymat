@@ -7,7 +7,9 @@
 const ENTERS_TRIGGER = /^(?:[^".]*? \u2014 )?whenever ([^,]+?) enters?\b([^,]*), (.+)$/i;
 const CAST_TRIGGER = /^(?:[^".]*? \u2014 )?whenever you cast (?:or copy )?([^,]*?\bspells?\b[^,]*), (.+)$/i;
 // The parts are what deals it, which kind of damage, who to, and what happens.
-const DAMAGE_TRIGGER = /^(?:[^".]*? \u2014 )?whenever ([^,]+?) deals? (combat |noncombat )?damage(?: to ([^,]+))?, (.+)$/i;
+const DAMAGE_TRIGGER = /^(?:[^".]*? \u2014 )?when(?:ever)? ([^,]+?) deals? (combat |noncombat )?damage(?: to ([^,]+))?, (.+)$/i;
+// An ability given to another card, like Snake Umbra's. The parts are who gets it, and what.
+const GIVEN_TRIGGER = /([^".]*) (?:has|have)\b[^"]*"(whenever [^"]+)"/gi;
 const ONCE_EACH_TURN = /\s*\b(?:this ability triggers|do this) only once each turn\.?/i;
 const HITS_PLAYERS = /\b(?:each (?:other )?|that |target |an? )(?:opponent|player)\b(?! controls?\b)|\bany (?:other )?target\b|\bany number of (?:other )?targets\b/i;
 
@@ -19,21 +21,58 @@ function shownName(card) {
   return card.name.split(' // ')[card.flipped ? 1 : 0] ?? card.name;
 }
 
-// Every line in play matching the pattern, as { watcher, line, match, modes }. A card that's
-// only been revealed, or is still a spell on the stack, isn't in play yet.
+// Which cards get an ability from this one, for words like "Enchanted creature gets +1/+1 and"
+// or "Artifact creatures you control". isSure is false if it depends on something else.
+function findReceivers(source, words, inPlay) {
+  const host = source.attachedTo;
+  const isColor = words.match(/^as long as enchanted creature is (\w+), it\b/i); // Helm of the Ghastlord
+  if (isColor) return { receivers: host && fitsWords(host, [isColor[1]], source) ? [host] : [], isSure: true };
+  if (/^(?:enchanted|equipped) \w+\b/i.test(words)) return { receivers: host ? [host] : [], isSure: true };
+
+  const rest = words.replace(/^(?:as long as|if) .*, (?=[^,]+$)/i, '');
+  const isSure = rest === words;
+  if (isAboutItself(rest.trim(), shownName(source))) return { receivers: [source], isSure };
+  // "each artifact and enchantment you control is a 4/4 creature and" is about what's before "is".
+  const subject = rest.replace(/^during your turn, /i, '').replace(/^(?:each|all) /i, '')
+    .replace(/ (?:is|are|gets?|loses?)\b.*$/i, '').replace(/,\s*(?:and )?| and /g, ' or ');
+  return { receivers: inPlay.filter((card) => fitsSubject(card, `one or more ${subject}`, source)), isSure };
+}
+
+// Abilities in quotes that cards in play give to others, as { watcher, from, line, isSure }.
+function givenTriggers(inPlay) {
+  return inPlay.flatMap((from) => linesOf(from)
+    // Soulbond is in soulbond.js, and a copy only has these once it's become something.
+    .filter((line) => !/\bis paired with\b|\bcopy of\b/i.test(line))
+    .flatMap((line) => [...line.replace(/\([^)]*\)/g, '').matchAll(GIVEN_TRIGGER)])
+    .flatMap(([, words, ability]) => {
+      const { receivers, isSure } = findReceivers(from, words.trim(), inPlay);
+      return receivers.map((watcher) => ({ watcher, from, line: ability.replace(/,$/, '.'), isSure }));
+    }));
+}
+
+// Every line in play matching the pattern, as { watcher, from, line, match, modes, isUnsure }.
+// from is the card that gave watcher the ability, or watcher itself. A card that's only been
+// revealed, or is still a spell on the stack, isn't in play yet.
 function findTriggers(pattern) {
-  return cards.filter((card) => isOnBattlefield(card) && !card.notEntered && currentFace(card)
-    && !stack.some((item) => item.spellCard === card)).flatMap((watcher) => {
+  const inPlay = cards.filter((card) => isOnBattlefield(card) && !card.notEntered && currentFace(card)
+    && !stack.some((item) => item.spellCard === card));
+  const given = givenTriggers(inPlay).flatMap(({ watcher, from, line, isSure }) => {
+    const match = line.match(pattern);
+    return match ? [{ watcher, from, line, match, modes: [], isUnsure: !isSure }] : [];
+  });
+  return [...given, ...inPlay.flatMap((watcher) => {
     const lines = [...linesOf(watcher), ...pairedAbilities(watcher)]
-      .map((line) => line.replace(/\([^)]*\)/g, '').trim());
+      .map((line) => line.replace(/\([^)]*\)/g, '').trim()
+        // A comma in the card's own name would look like the end of what triggers it.
+        .replaceAll(shownName(watcher), shownName(watcher).split(',')[0]));
     return lines.flatMap((line, i) => {
       const match = line.match(pattern);
       if (!match) return [];
       const after = lines.slice(i + 1);
       const end = after.findIndex((other) => !other.startsWith('\u2022'));
-      return [{ watcher, line, match, modes: after.slice(0, end === -1 ? undefined : end) }];
+      return [{ watcher, from: watcher, line, match, modes: after.slice(0, end === -1 ? undefined : end) }];
     });
-  });
+  })];
 }
 
 function readTriggerCondition(words) {
@@ -76,7 +115,7 @@ function fitsSubject(target, fullSubject, watcher) {
 
 // ---------- Several at once ----------
 
-let together = []; // triggers that have just happened, as { card, text, run }
+let together = []; // triggers that have just happened, as { card, text, run }. card is shown
 let lastBatch = 0; // numbers each group of triggers that happened at the same time
 
 // Everything that triggers from the same event is queued before any of it starts.
@@ -121,9 +160,9 @@ function resolveAfterTriggers(card, spell) {
 
 // Does what a trigger says. it is the card that words like "it" mean. If the app isn't sure
 // that it triggers, the whole ability is only shown as a reminder.
-function startTrigger({ watcher, line, modes }, effect, it, isSure) {
-  if (!isSure) {
-    queueTrigger(watcher, line, () => showReminder(watcher, line));
+function startTrigger({ watcher, from, line, modes, isUnsure }, effect, it, isSure) {
+  if (!isSure || isUnsure) {
+    queueTrigger(from, line, () => showReminder(watcher, line));
     return;
   }
   if (turn && /\btriggers only once each turn\b/i.test(line)) {
@@ -133,7 +172,7 @@ function startTrigger({ watcher, line, modes }, effect, it, isSure) {
   }
   const text = effect.replace(ONCE_EACH_TURN, '');
   if (!text) return;
-  queueTrigger(watcher, [text, ...modes].join(' '),
+  queueTrigger(from, [text, ...modes].join(' '),
     () => useTriggerText(watcher, text, modes, shownName(watcher), it)); // see enter.js
 }
 
@@ -192,12 +231,14 @@ function triggerOnCast(card, spell) {
 function damageTriggers(source, isCombat) {
   if (!cards.includes(source) || !isOnBattlefield(source)) return [];
   return findTriggers(DAMAGE_TRIGGER).flatMap((trigger) => {
-    const { watcher, match: [, subject, kind = '', target] } = trigger;
+    const { watcher, match: [, fullSubject, kind = '', target] } = trigger;
+    const subject = fullSubject.replace(/ (?:enters|attacks|blocks|dies) or$/i, ''); // "enters or deals"
     if (/^combat/i.test(kind) && !isCombat) return [];
     if (/^noncombat/i.test(kind) && isCombat) return [];
     if (target && (!/\b(?:opponent|player)s?\b/i.test(target) || /\bcontrols?\b/i.test(target))) return [];
     let fits;
     if (/^(?:enchanted|equipped) \w+$/i.test(subject)) fits = watcher.attachedTo === source;
+    else if (/ or (?:enchanted|equipped) creature$/i.test(subject)) fits = watcher === source || watcher.attachedTo === source;
     else if (isAboutItself(subject, shownName(watcher))) fits = watcher === source;
     else fits = fitsSubject(source, subject, watcher);
     return fits === false ? [] : [{ ...trigger, isSure: Boolean(fits) }];
@@ -244,7 +285,7 @@ function isForEachOpponent({ match }) {
 function askAboutDamage(source, amount, isCombat, isAll) {
   const triggers = damageTriggers(source, isCombat);
   if (!triggers.length) return;
-  const names = [...new Set(triggers.filter(isForEachOpponent).map(({ watcher }) => shownName(watcher)))];
+  const names = [...new Set(triggers.filter(isForEachOpponent).map(({ from }) => shownName(from)))];
   const question = names.length
     ? `${source.name} dealt damage: how many ${names.join(' and ')} triggers go on the stack?${names.length > 1 ? ' (Of each.)' : ''} One for each opponent hit.`
     : `${source.name}: how many opponents were dealt damage?`;

@@ -42,9 +42,11 @@ async function whenFree(card, run) {
 const reminders = new Map(); // card -> { note, text, times }
 
 // Shows a trigger's text over its card for a while. Clicking it closes it. If the same one
-// is still showing, it says how many times it triggered.
-function showReminder(card, text) {
+// is still showing, it says how many times it triggered. With "Resolve all" (see stack.js),
+// a card's next trigger is added to it, so neither is missed.
+function showReminder(card, newText) {
   const previous = reminders.get(card);
+  const text = resolvingAll && previous && !previous.text.includes(newText) ? `${previous.text} ${newText}` : newText;
   const times = previous?.text === text ? previous.times + 1 : 1;
   previous?.note.remove();
   const note = document.createElement('div');
@@ -54,16 +56,20 @@ function showReminder(card, text) {
   const words = document.createElement('p');
   showWithSymbols(words, text);
   note.append(title, words);
-  note.style.left = `${clamp(card.x + CARD_WIDTH / 2 - 120, 10, PLAYMAT_WIDTH - 250)}px`;
-  note.style.top = `${clamp(card.y + 30, 60, 520)}px`;
+  homes.set(note, { // see boxes.js
+    left: clamp(card.x + CARD_WIDTH / 2 - 120, 10, PLAYMAT_WIDTH - 250),
+    top: clamp(card.y + 30, 60, 520),
+  });
   const close = () => {
     note.remove();
     if (reminders.get(card)?.note === note) reminders.delete(card);
+    arrangeBoxes();
   };
   note.addEventListener('click', close);
   setTimeout(close, REMINDER_MS);
   reminders.set(card, { note, text, times });
   playmat.append(note);
+  arrangeBoxes();
 }
 
 function shorten(text, length) {

@@ -262,11 +262,12 @@ async function showResults(card, text) {
   }
 }
 
-// Opens a menu on whichever side of the playmat the card isn't.
+// Opens a menu on whichever side of the playmat the card isn't, or clear of the stack.
 function placeMenu(menu, card) {
   const onRight = card.x + CARD_WIDTH / 2 > PLAYMAT_WIDTH / 2;
-  menu.style.left = onRight ? `${Math.max(10, card.x - 360)}px` : `${card.x + CARD_WIDTH + 35}px`;
+  const sides = [Math.max(10, card.x - 360), card.x + CARD_WIDTH + 35];
   menu.hidden = false;
+  menu.style.left = `${menuLeft(onRight ? sides : sides.reverse(), menu.offsetWidth)}px`; // see boxes.js
   menu.scrollTop = 0;
 }
 

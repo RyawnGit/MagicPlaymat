@@ -452,87 +452,92 @@ body {
   pointer-events: none;
 }
 
-/* What's waiting to resolve, with the next one largest. */
-#stack {
+/* What's waiting to resolve. Kept small, so it covers little of the board. */
+#stack,
+#stack-text {
   position: absolute;
-  top: 62px;
-  left: 790px;
-  z-index: 999995; /* above every card */
-  width: 330px;
-  padding: 8px;
+  box-sizing: border-box;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--panel-clear);
   color: var(--text);
-  font: 16px/20px system-ui, sans-serif;
+  font: 13px/17px system-ui, sans-serif;
+}
+
+#stack {
+  top: 64px;
+  left: 900px;
+  z-index: 999995; /* above every card */
+  width: 198px;
+  padding: 5px;
   cursor: move;
   touch-action: none;
 }
 
-#stack p {
-  margin: 0;
-  font-weight: bold;
+#stack p,
+#stack-text p {
+  margin: 3px 0 0;
+}
+
+#stack button {
+  padding: 2px 7px;
+  border-radius: 5px;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.stack-title,
+.stack-row {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.stack-title strong {
+  flex: 1;
 }
 
 .stack-row {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  margin-top: 6px;
+  padding-top: 4px; /* not a margin, so moving between rows stays on them */
 }
 
-/* Only the art, as the name is beside it. */
-.stack-row img {
-  width: 54px;
-  height: 40px;
+/* Only the top of the card, with its name. The left edge is the player's colour. */
+.stack-top {
+  position: relative;
+  flex: none;
+  box-sizing: border-box;
+  width: 154px;
+  min-height: 28px;
+  overflow: hidden;
+  border-left: 4px solid;
   border-radius: 4px;
-  object-fit: cover;
-  object-position: 50% 22%;
-}
-
-.stack-next img {
-  width: 126px;
-  height: 176px;
-}
-
-/* Smaller for your own triggers, which come up often. */
-#stack.compact {
-  width: 270px;
-}
-
-.compact .stack-next img {
-  width: 54px;
-  height: 40px;
-}
-
-.stack-buttons {
-  display: flex;
-  gap: 6px;
-  margin-top: 8px;
-}
-
-.stack-order {
-  min-width: 24px;
-  color: #ffd84a;
   font-weight: bold;
-  text-align: center;
 }
 
-.stack-details {
-  flex: 1;
-  min-width: 0;
-}
-
-.stack-details strong {
+.stack-top img {
   display: block;
+  width: 150px;
+  height: 28px;
+  object-fit: cover;
+  object-position: top;
 }
 
-.stack-player {
-  display: inline-block;
-  padding: 0 8px;
-  border-radius: 10px;
+.stack-count {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  padding: 0 5px;
+  border-radius: 4px 0 0;
+  background: #ffd84a;
   color: #000;
-  font-weight: bold;
+}
+
+/* What the row being hovered over does. */
+#stack-text {
+  z-index: 999998; /* above questions */
+  width: 240px;
+  padding: 7px 9px;
+  pointer-events: none;
 }
 
 /* How many cards are in a pile, on top of them. */
