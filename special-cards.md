@@ -152,6 +152,12 @@ Asks which card to exile.
 
 Agatha's Soul Cauldron; Myr Welder
 
+## Gets a bonus for each of your cards, like Sisay (57)
+
+The bonus and the size it makes show on the card, and change by themselves. Other effects, such as Equipment, aren't counted.
+
+Academy Instructor; Adelbert Steiner; Akiri, Line-Slinger; Benalish Honor Guard; Boneclub Berserker; Borderland Behemoth; Boseiju Reaches Skyward // Branch of Boseiju; Deadeye Plunderers; Desert Were-Worm; Earthen Ally; Earth Servant; Evin, Waterdeep Opportunist; Faeburrow Elder; Fiend Artisan; Flourishing Bloom-Kin; Gatebreaker Ram; Grand Nagus Zek; Guidelight Synergist; High Sentinels of Arashin; Iron Man, Master of Machines; Jarad, Golgari Lich Lord; Katara, Seeking Revenge; Kavu Scout; Knight of the Reliquary; Krang, Master Mind; Leonardo, Big Brother; Liliana's Elite; Living Lies of Loki; Madame Hydra, Reanimated; Mephitic Ooze; Militant Inquisitor; Molten Man, Inferno Incarnate; Nim Devourer; Nim Grotesque; Nim Lasher; Nim Shambler; Nim Shrieker; Outcaster Greenblade; Persistent Marshstalker; Pride Sovereign; Rat Colony; Rolling Hamsphere; Salvage Slasher; Shanna, Sisay's Legacy; Sisay, Weatherlight Captain; Skycat Sovereign; Spirit of the Aldergard; Storm-Kiln Artist; Tempest Djinn; The Third Doctor; Timberpack Wolf; Tuvasa the Sunlit; Uthros Research Craft; Walker of the Wastes; Wayfaring Giant; Wight of the Reliquary; Zell Dincht
+
 ## Only named in one place
 
 The stack's **Common triggers** button is a fixed list, just for adding them quickly:

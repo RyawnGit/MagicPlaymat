@@ -19,15 +19,66 @@ function faceDetail(card, name) {
   return currentFace(card)?.[name] ?? (card.flipped ? null : card.data[name]);
 }
 
-// Power or toughness with counters, or null if the card has none. It leaves out
-// other effects, such as Equipment, so it's only a good guess.
+// Power or toughness with counters and its own bonus, or null if the card has none. It
+// leaves out other effects, such as Equipment, so it's only a good guess.
 function statNow(card, name) {
   const printed = faceDetail(card, name) ?? (card.earthbent ? 0 : null);
   if (printed === null) return null;
+  const start = (Number.parseFloat(printed) || 0) + ownBonus(card)[name];
   return Object.entries(card.counters || {}).reduce((total, [counter, count]) => {
     const change = counter.match(/^([+-]\d+)\/([+-]\d+)$/);
     return change ? total + Number(change[name === 'power' ? 1 : 2]) * count : total;
-  }, Number.parseFloat(printed) || 0);
+  }, start);
+}
+
+// "Sisay gets +1/+1 for each color among other legendary permanents you control."
+const OWN_BONUS = /^(?:[^".:]* \u2014 )?([^".:]+?) gets ([+-]\d+)\/([+-]\d+) (for each [^".]+)\./i;
+let isCountingBonus = false; // so two cards that count each other's power can't go round forever
+
+// What a card in play adds to its own size. It leaves out amounts the app can't be sure
+// of, like ones that count opponents' cards.
+function ownBonus(card) {
+  const bonus = { power: 0, toughness: 0 };
+  if (isCountingBonus || !currentFace(card) || !cards.includes(card) || !isOnBattlefield(card)) return bonus;
+  isCountingBonus = true;
+  try {
+    for (const line of linesOf(card)) {
+      const [, subject, power, toughness, phrase] = line.match(OWN_BONUS) || [];
+      if (!subject || !isAboutItself(subject, card.name)) continue;
+      const board = currentBoard();
+      board.inPlay = board.inPlay.filter((other) => !other.notEntered); // not ones only being shown
+      const counted = countAmount(phrase, card, null, board);
+      if (!counted || counted.isGuess) continue;
+      bonus.power += Number(power) * counted.amount;
+      bonus.toughness += Number(toughness) * counted.amount;
+    }
+  } finally {
+    isCountingBonus = false;
+  }
+  return bonus;
+}
+
+// Shows the bonus and the size it makes on the card, over its printed size.
+function showBonus(card) {
+  const label = card.elements.playmat?.querySelector('.card-size');
+  if (!label) return;
+  const { power, toughness } = ownBonus(card);
+  const signed = (number) => (number < 0 ? number : `+${number}`);
+  label.hidden = !power && !toughness;
+  label.textContent = label.hidden ? ''
+    : `${signed(power)}/${signed(toughness)}\n${statNow(card, 'power')}/${statNow(card, 'toughness')}`;
+}
+
+// Runs whenever a card moves, turns over, leaves or gets counters. Several changes at once
+// are only counted once, after the last.
+let bonusesQueued = false;
+function updateBonuses() {
+  if (bonusesQueued) return;
+  bonusesQueued = true;
+  Promise.resolve().then(() => {
+    bonusesQueued = false;
+    cards.forEach(showBonus);
+  });
 }
 
 // How many mana symbols of any of these colours are in the costs of cards in play.
@@ -155,6 +206,13 @@ function countAmount(phrase, card, color, board) {
         .filter((type) => typeLines.some((line) => new RegExp(`\\b${type}\\b`).test(line))).length;
     });
     return group && { amount, isGuess: group.isGuess };
+  }
+
+  const colorsAmong = phrase.match(/\b(?:the number of|for each) colors? among (.+)$/i);
+  if (colorsAmong) {
+    const group = findGroup(colorsAmong[1], true, card, board);
+    const colorsFound = group && new Set(group.found.flatMap((other) => other.data.colors || []));
+    return group && { amount: colorsFound.size, isGuess: group.isGuess };
   }
 
   const each = phrase.match(/\bfor each (.+)$/i);

@@ -703,6 +703,7 @@ function render(card) {
   }
   updateAttachButton(card);
   placeFloating(card);
+  updateBonuses(); // see count.js
 }
 
 // Any face-up card on the playmat can be selected, including in the graveyard. Hand
@@ -876,6 +877,7 @@ function showSide(card, zone) {
   el.classList.toggle('tutored', card.tutored && onPlaymat);
   el.querySelector('.reveal').hidden = !(card.tutored && onPlaymat);
   updateAttachButton(card);
+  updateBonuses();
   if (card === inspected) showInspected(); // such as after turning it over
 }
 
@@ -1015,7 +1017,10 @@ function addElement(card, zone) {
   image.draggable = false; // turn off the browser's own image dragging
   const badge = doc.createElement('span');
   badge.className = 'badge';
-  side.append(image, badge);
+  const size = doc.createElement('span');
+  size.className = 'card-size'; // filled in by count.js
+  size.hidden = true;
+  side.append(image, badge, size);
 
   const revealButton = doc.createElement('button');
   revealButton.type = 'button';
@@ -1172,6 +1177,7 @@ function removeCard(card) {
   if (card === selected) selected = null;
   Object.values(card.elements).forEach((el) => el?.remove());
   cards = cards.filter((other) => other !== card);
+  updateBonuses();
 }
 
 // ---------- Library ----------
@@ -1282,9 +1288,14 @@ function finishSearch() {
 // its text doesn't mention searching, then others that search the library, most
 // recently moved first.
 function findSearchSources() {
+  // Sisay finds cards "with mana value less than Sisay's power".
+  const textWithPower = (card) => card.data.text.replace(/\bmana value less than ([^.,]+?)'s power\b/gi, (words, whose) => {
+    const power = isAboutItself(whose, card.name) ? statNow(card, 'power') : null;
+    return power > 0 ? `mana value ${power - 1} or less` : words;
+  });
   return cards
     .filter(canSelect)
-    .map((card) => ({ card, name: card.name, rule: readSearchRule(card.data.text) }))
+    .map((card) => ({ card, name: card.name, rule: readSearchRule(card.data.text && textWithPower(card)) }))
     .filter((source) => source.rule || source.card === selected)
     .sort((a, b) => (b.card === selected) - (a.card === selected) || b.card.z - a.card.z);
 }

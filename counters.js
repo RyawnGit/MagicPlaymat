@@ -39,6 +39,7 @@ let counterCard = null; // the card the menu is open for
 
 // Shows a card's counters on the playmat.
 function showCounters(card) {
+  updateBonuses(); // the size showing includes counters
   const box = card.elements.playmat?.querySelector('.counters');
   if (!box) return;
   box.replaceChildren(...Object.entries(card.counters).map(([name, count]) => {

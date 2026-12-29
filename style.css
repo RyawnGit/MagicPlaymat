@@ -179,6 +179,20 @@ body {
   font: bold 11px/15px system-ui, sans-serif;
 }
 
+/* A card's own bonus, like Sisay's, and the size it makes. Covers its printed size. */
+.card-size {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: #17181d;
+  color: #ffd84a;
+  font: bold 13px/14px system-ui, sans-serif;
+  text-align: center;
+  white-space: pre;
+}
+
 /* Stays upright when its card is tapped. */
 .counters {
   position: absolute;
