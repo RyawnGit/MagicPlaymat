@@ -23,7 +23,10 @@ const SNAP_X = 80; // how close a card must be dropped to snap to a zone
 const SNAP_Y = 100;
 const TAPPED_MARGIN = (CARD_HEIGHT - CARD_WIDTH) / 2; // a tapped card is this much wider per side
 const HAND_DOWN = { centerX: 640, y: 440, step: 40, maxWidth: 940 };
-const SECOND_COMMANDER_OFFSET = 30; // keeps both commanders' names visible
+// Two commanders in the command zone are fanned out. shift is how far each is from the middle,
+// side and top are how far the fan sticks out of the zone. The angle is in style.css.
+const COMMANDER_FAN = { shift: 20, side: 34, top: 7 };
+const FAN_SCROLL_MS = 200; // one turn of the wheel can send several events
 // Tutored cards land in a row under the search notice, starting in the middle.
 const TUTOR_Y = 400;
 const TUTOR_XS = [577, 711, 443, 845, 309, 979, 175];
@@ -154,22 +157,23 @@ const spots = { ...DEFAULT_SPOTS };
 const handOptions = { tidy: true, separateLands: false, ...readSaved(HAND_OPTIONS_KEY) };
 let hasPartner = false; // whether the command zone needs room for a second card
 
-// How far cards stick out above a zone's spot.
-function raiseOf(name) {
-  return name === 'command' && hasPartner ? SECOND_COMMANDER_OFFSET : 0;
+// How far cards stick out of a zone, at each side and the top.
+function fanOf(name) {
+  return name === 'command' && hasPartner ? COMMANDER_FAN : { side: 0, top: 0 };
 }
 
-// Keeps a zone, and any raised partner, on the playmat.
+// Keeps a zone, and any fanned commanders, on the playmat.
 function clampSpot(name, { x, y }) {
-  const top = ZONE_TOP + raiseOf(name);
+  const { side, top } = fanOf(name);
   return {
-    x: clamp(x, 0, PLAYMAT_WIDTH - CARD_WIDTH),
-    y: clamp(y, top, PLAYMAT_HEIGHT - ZONE_HEIGHT),
+    x: clamp(x, side, PLAYMAT_WIDTH - CARD_WIDTH - side),
+    y: clamp(y, ZONE_TOP + top, PLAYMAT_HEIGHT - ZONE_HEIGHT),
   };
 }
 
 function zoneArea(name, { x, y } = spots[name]) {
-  return { left: x, right: x + CARD_WIDTH, top: y - raiseOf(name), bottom: y + ZONE_HEIGHT };
+  const { side, top } = fanOf(name);
+  return { left: x - side, right: x + CARD_WIDTH + side, top: y - top, bottom: y + ZONE_HEIGHT };
 }
 
 // The areas a zone has to stay clear of.
@@ -188,13 +192,14 @@ function overlapsSomething(name, spot = spots[name]) {
 // The closest place where a zone fits right beside another. Undefined if there's none.
 function closestFreeSpot(name) {
   const { x, y } = spots[name];
+  const { side, top } = fanOf(name);
   const distance = (spot) => Math.hypot(spot.x - x, spot.y - y);
   return otherAreas(name)
     .flatMap((other) => [
       { x, y: other.top - ZONE_HEIGHT },
-      { x, y: other.bottom + raiseOf(name) },
-      { x: other.left - CARD_WIDTH, y },
-      { x: other.right, y },
+      { x, y: other.bottom + top },
+      { x: other.left - CARD_WIDTH - side, y },
+      { x: other.right + side, y },
     ])
     .map((spot) => clampSpot(name, spot))
     .filter((spot) => !overlapsSomething(name, spot))
@@ -225,7 +230,36 @@ function applyLayout() {
     Object.assign(card, card.inLibrary ? spots.library : pileSpot(card, card.pile));
     render(card);
   }
+  arrangeCommanders();
 }
+
+// Fans out two commanders in the command zone. One on its own is straight.
+function arrangeCommanders() {
+  const inZone = cards.filter((card) => card.pile === 'command');
+  for (const card of cards.filter((other) => other.data.commandRaise !== undefined)) {
+    const isFanned = card.pile === 'command' && inZone.length > 1;
+    const isLeft = card.data.commandRaise > 0;
+    card.elements.playmat?.classList.toggle('fan-left', isFanned && isLeft);
+    card.elements.playmat?.classList.toggle('fan-right', isFanned && !isLeft);
+    if (card.pile !== 'command' || card.drag) continue;
+    const { x, y } = spots.command;
+    const shift = isFanned ? COMMANDER_FAN.shift * (isLeft ? -1 : 1) : 0;
+    Object.assign(card, { x: x + shift, y });
+    render(card);
+  }
+}
+
+// Scrolling over fanned commanders brings the one behind to the front.
+let fanScrolledAt = 0;
+playmat.addEventListener('wheel', (e) => {
+  const inZone = cards.filter((card) => card.pile === 'command').sort((a, b) => a.z - b.z);
+  if (inZone.length < 2 || e.ctrlKey || !e.deltaY || inZone.some((card) => card.drag)) return;
+  if (![pileElements.command, ...inZone.map((card) => card.elements.playmat)].some((el) => el.contains(e.target))) return;
+  e.preventDefault(); // don't scroll the page
+  if (Date.now() - fanScrolledAt < FAN_SCROLL_MS) return;
+  fanScrolledAt = Date.now();
+  raise(inZone[0]);
+}, { passive: false });
 
 // Before the game starts, dragging a zone, or a card in it, moves the zone.
 let zoneDrag = null;
@@ -805,8 +839,8 @@ function findPile(card, target) {
 }
 
 function pileSpot(card, pile) {
-  const { x, y } = spots[pile];
-  return { x, y: pile === 'command' ? y - card.data.commandRaise : y };
+  const { x, y } = spots[pile]; // two commanders are then fanned out
+  return { x, y };
 }
 
 // The library can't take a card while it's picked up or being shuffled, and
@@ -876,6 +910,8 @@ function updateLabels() {
   updateAnyColor();
   updateMulligan();
   updatePiles(); // see piles.js
+  arrangeCommanders();
+  updateCommanderTax(); // see cast.js
   for (const pile of ['command', 'graveyard', 'exile']) {
     pileElements[pile].classList.toggle('filled', cards.some((card) => card.pile === pile));
   }
@@ -1215,7 +1251,7 @@ function addElement(card, zone) {
 }
 
 // data is the card's entry from the deck, made by toCard in deck.js. Commanders
-// also have commandRaise: how far above the command zone's spot they sit.
+// also have commandRaise: 0, or more for the left one of two.
 let lastCardId = 0;
 function createCard(data, zone, x, y, options = {}) {
   const card = {
@@ -1601,9 +1637,9 @@ function setUpGame(deck) {
 
   fitCommandZone(deck.commanders.length);
   deck.commanders.forEach((card, i) => {
-    const commandRaise = (deck.commanders.length - 1 - i) * SECOND_COMMANDER_OFFSET;
+    const commandRaise = deck.commanders.length - 1 - i;
     createCard({ ...card, commandRaise }, 'playmat',
-      spots.command.x, spots.command.y - commandRaise, { pile: 'command' });
+      spots.command.x, spots.command.y, { pile: 'command' });
   });
 
   library = [...deck.library]; // shuffled when the game starts

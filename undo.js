@@ -346,7 +346,7 @@ function continueGame() {
   store(CURRENT_KEY, saved.deck);
   setUpGame(state.gameDeck);
   Object.assign(spots, state.spots);
-  applyLayout();
+  fitCommandZone(state.gameDeck.commanders.length); // also moves everything to its spot
   gameStarted = true;
   restoreGame(state);
   recordGame();

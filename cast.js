@@ -6,6 +6,26 @@
 
 const COMMANDER_TAX = 2; // for each time it was cast before
 
+function commanderTax(card) {
+  // One that became something else, or swapped its text box, still counts.
+  return ((card.original ?? card.data).timesCast || 0) * COMMANDER_TAX;
+}
+
+// Shows what each commander costs extra next time, at the bottom of the command zone. With
+// two commanders, theirs are next to each other, with their names.
+function updateCommanderTax() {
+  const commanders = cards.filter((card) => card.data.commandRaise !== undefined);
+  const taxed = commanders.filter(commanderTax).sort((a, b) => b.data.commandRaise - a.data.commandRaise);
+  const box = document.getElementById('commander-tax');
+  box.hidden = !taxed.length;
+  box.replaceChildren(...taxed.map((card) => {
+    const name = (card.original ?? card.data).name.replace(/^The /, '').split(/,| /)[0];
+    const line = createPart(document, 'div', '');
+    showWithSymbols(line, `${commanders.length > 1 ? name : 'Tax'} +{${commanderTax(card)}}`);
+    return line;
+  }));
+}
+
 // The parts of a card that can be cast, like a creature and its Adventure. Only the
 // side facing up counts on a double-faced card. Lands have no mana cost.
 function spellsOf(card, isCommander) {
@@ -52,7 +72,7 @@ function castCard(card, isCommander, from = 'hand', fromWay = null) {
   if (!spells.length) return false;
   inspect(card); // so it's ready to add to the stack
 
-  const tax = isCommander ? (card.data.timesCast || 0) * COMMANDER_TAX : 0;
+  const tax = isCommander ? commanderTax(card) : 0;
   const pay = (spell, way = null) => {
     const baseCost = [...manaSymbols(way ? way.mana : spell.manaCost), ...(tax ? [String(tax)] : [])];
     chooseExtras(card, spell, baseCost, (extras) => payAll(spell, way, baseCost, extras)); // see extras.js
@@ -76,7 +96,10 @@ function castCard(card, isCommander, from = 'hand', fromWay = null) {
       card.exiledNext = Boolean(fromWay?.exiles);
       card.paidMana = isShort || /\{/.test(paid);
       card.paidLife = Number(paid.match(/(\d+) life/)?.[1] ?? 0);
-      if (isCommander) card.data.timesCast = (card.data.timesCast || 0) + 1;
+      if (isCommander) {
+        card.data.timesCast = (card.data.timesCast || 0) + 1;
+        updateCommanderTax();
+      }
       announce(`Casting ${spell.name}${added ? ` with ${added}` : ''}${tax ? `, commander tax {${tax}}` : ''}${paid ? `, paid ${paid}` : ''}`
         + (byHand ? `. Also: ${byHand}` : '')
         + (isShort ? '. Paying was skipped' : ''), byHand ? 7000 : 4000);

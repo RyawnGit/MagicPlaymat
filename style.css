@@ -42,6 +42,20 @@ body {
   --lift: 0 0 transparent;
 }
 
+/* Two commanders in the command zone. One being dragged is straight. */
+.card.fan-left,
+.card.fan-right {
+  --lift: 0 2px 3px rgb(0 0 0 / 60%), 0 6px 14px rgb(0 0 0 / 50%);
+}
+
+.card.fan-left:not(.dragging) .card-side {
+  transform: rotate(-7deg);
+}
+
+.card.fan-right:not(.dragging) .card-side {
+  transform: rotate(7deg);
+}
+
 /* Higher off the playmat. */
 .card.dragging {
   --lift: 0 4px 6px rgb(0 0 0 / 45%), 0 16px 28px rgb(0 0 0 / 50%);
@@ -64,6 +78,32 @@ body {
 /* Has cards in it. app.js makes the library's thicker, by how many are left. */
 .zone.filled {
   box-shadow: var(--lift);
+}
+
+/* Over the commander, clear of its size in the corner. */
+#commander-tax {
+  position: absolute;
+  bottom: 5px;
+  left: 50%;
+  z-index: 999990; /* above every card */
+  display: flex;
+  gap: 3px;
+  transform: translateX(-50%);
+  pointer-events: none; /* so the card under it can be dragged */
+}
+
+#commander-tax[hidden] {
+  display: none;
+}
+
+#commander-tax div {
+  padding: 2px 5px;
+  border-radius: 6px;
+  background: rgb(23 24 29 / 92%);
+  color: #ffd84a;
+  font: bold 13px/20px system-ui, sans-serif;
+  text-align: center;
+  white-space: nowrap;
 }
 
 /* Before the game starts, zones can be dragged. */
