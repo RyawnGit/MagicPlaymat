@@ -1,4 +1,4 @@
-// "What happened": the last things the app did and why, in the hand window's More menu. It's
+// "What happened": the last things the app did and why, in the hand window's Game menu. It's
 // private, so it can name what opponents aren't told. Uses functions from app.js and enter.js.
 
 const MAX_LOG = 20;
@@ -61,6 +61,4 @@ function setUpLog(find) {
     showLog();
   });
   find('close-log').addEventListener('click', () => { panel.hidden = true; });
-  find('open-shortcuts').addEventListener('click', () => { find('shortcuts-panel').hidden = false; });
-  find('close-shortcuts').addEventListener('click', () => { find('shortcuts-panel').hidden = true; });
 }

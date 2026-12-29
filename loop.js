@@ -1,4 +1,4 @@
-// Loops: "Start loop" (More menu) notes each action while one round is played, "End of loop"
+// Loops: "Start loop" (Game menu) notes each action while one round is played, "End of loop"
 // compares the game with how it started, and then the rest of the rounds happen at once.
 // Uses functions from app.js, abilities.js, floating.js, mill.js, look.js, stack.js, tokens.js
 // and undo.js.
@@ -178,7 +178,7 @@ function compareRound(start, end, steps) {
     mana: Object.fromEntries(Object.entries(mana).filter(isGain)),
     limited: limited.map((entry) => ({ ...entry, mana: Object.fromEntries(Object.entries(entry.mana).filter(isGain)) }))
       .filter((entry) => Object.keys(entry.mana).length),
-    spells: end.spellsThisTurn.slice(start.turn === end.turn ? start.spellsThisTurn.length : 0),
+    spells: end.spellsThisTurn.slice(start.turn === end.turn && start.turnOwner === end.turnOwner ? start.spellsThisTurn.length : 0),
     hits: readHits(steps),
   };
 }

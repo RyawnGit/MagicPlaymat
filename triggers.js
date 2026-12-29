@@ -146,13 +146,15 @@ function fitsSubject(target, fullSubject, watcher) {
 
 // ---------- Several at once ----------
 
-let together = []; // triggers that have just happened, as { card, text, run, again }. card is shown
+// Triggers that have just happened, as { card, text, run, again }. card is shown, and is one of
+// worldEffects if it's another player's. Those have no run, as the players do what they say.
+let together = [];
 let lastBatch = 0; // numbers each group of triggers that happened at the same time
 
 // Everything that triggers from the same event is queued before any of it starts.
 function queueTrigger(card, text, run, again = null) {
   if (isRepeating) return; // see loop.js
-  noteLoopStep(card, 'Trigger', text);
+  if (!card.foreign) noteLoopStep(card, 'Trigger', text);
   together.push({ card, text, run, again });
   if (together.length === 1) Promise.resolve().then(() => placeTriggers());
 }
@@ -167,15 +169,18 @@ function placeTriggers(spellItem = null, alwaysWait = Boolean(spellItem)) {
   if (!batch.length && !(spellItem && (stack.length || isPact(spellItem.again.spell)))) return false;
   const [first] = batch;
   const hasOrder = batch.some(({ card, text }) => card !== first.card || text !== first.text);
-  if (!alwaysWait && !hasOrder && !stack.some(({ run }) => run)) {
+  if (!alwaysWait && !hasOrder && !stack.length && !batch.some(({ card }) => card.foreign)) {
     batch.forEach(({ run }) => run());
     return false;
   }
   lastBatch += 1;
   const items = batch.map(({ card, text, run, again }) => (
     { ...stackItem(card, shownName(card), 'Trigger'), text, batch: lastBatch, run, again }));
-  // The last one is on top, so without any changes they resolve in the order they triggered.
-  addWaiting([...(spellItem ? [spellItem] : []), ...items.reverse()], hasOrder);
+  // Whoever's turn it is puts theirs on first, then the others in turn order. The last one is on
+  // top, so without any changes each player's resolve in the order they triggered.
+  items.reverse();
+  const inOrder = turnOrder().flatMap((player) => items.filter((item) => item.player === player));
+  addWaiting([...(spellItem ? [spellItem] : []), ...inOrder], hasOrder);
   return true;
 }
 
@@ -185,7 +190,7 @@ function isPact(spell) {
 }
 
 function stackItem(card, name, kind) {
-  return { card, name, image: (card.flipped && card.data.backImage) || card.image, kind, player: 0 };
+  return { card, name, image: (card.flipped && card.data.backImage) || card.image, kind, player: card.foreign ? card.player : 0 };
 }
 
 // Resolves a spell that's been paid for, after choosing its targets and anything that casting
@@ -216,8 +221,8 @@ function startTrigger({ watcher, from, line, modes, isUnsure }, fullEffect, it, 
   }
   if (turn && /\btriggers only once each turn\b/i.test(line)) {
     watcher.triggeredOn ??= {};
-    if (watcher.triggeredOn[line] === turn) return;
-    watcher.triggeredOn[line] = turn;
+    if (watcher.triggeredOn[line] === turnMark()) return;
+    watcher.triggeredOn[line] = turnMark();
   }
   const text = effect.replace(ONCE_EACH_TURN, '');
   if (!text) return;
@@ -232,6 +237,7 @@ function triggerOnEnter(entered) {
   // Clones trigger once they've become something, and cards like Deadpool once they've swapped.
   const arrived = entered.filter((card) => isOnBattlefield(card) && currentFace(card) && !linesOf(card).some(readClone) && !exchangesFirst(card));
   if (!arrived.length) return;
+  theirsOnEnter(arrived); // see theirs.js
   for (const trigger of findTriggers(ENTERS_TRIGGER)) {
     const { watcher, match: [, subject, rest, effect] } = trigger;
     if (/\bthis card from your graveyard\b/i.test(effect)) continue; // only works from there
@@ -259,7 +265,7 @@ function colorCount(spell) {
 
 // ---------- Which spells fit ----------
 
-let spellsThisTurn = []; // since Next turn, as { card, spell }
+let spellsThisTurn = []; // in whoever's turn it is, as { card, spell }
 
 const ORDINALS = ['first', 'second', 'third', 'fourth', 'fifth'];
 
@@ -286,18 +292,20 @@ function fitsCast(card, spell, subject, watcher) {
   if (/ from anywhere other than your hand$/i.test(subject) && isFromHand) return false;
   if (/ with \{X\} in its mana cost\b/i.test(subject) && !spell.manaCost?.includes('{X}')) return false;
   if (/\bkicked\b/i.test(subject) && !timesKicked(card)) return false;
-  const whose = subject.match(/ during [^,]+$/i)?.[0] ?? ''; // the app doesn't know whose turn it is
+  const whose = subject.match(/ during [^,]+$/i)?.[0] ?? '';
+  const isTheTurn = whose ? fitsTurn(whose, watcher.player ?? 0) : true; // see theirs.js
+  if (isTheTurn === false) return false;
   const left = subject.replace(whose, '').replace(/ from (?:your hand|anywhere other than your hand|exile|(?:your|a) graveyard)$/i, '')
     .replace(/ with \{X\} in its mana cost\b/i, '').replace(/\bkicked /i, '');
   const [, kind, targets] = left.match(/^(.*?)(?: that targets (.+))?$/i);
   const fits = fitsSubject(spell, kind, watcher);
   const fitsIt = targets ? fitsTarget(card, spell, targets, watcher) : true;
   if (fits === false || fitsIt === false) return false;
-  return whose ? null : fits && fitsIt;
+  return isTheTurn && fits && fitsIt;
 }
 
-// "Your second spell each turn" counts the ones since Next turn. After that many it's null,
-// as the app doesn't know when another player's turn starts.
+// "Your second spell each turn" counts the ones in this player's turn. Before turn 1 it's null
+// after that many, as the app doesn't know when a turn starts.
 function fitsCastCount(card, spell, subject, watcher) {
   const match = subject.match(/^(?:your|their) (first|second|third|fourth|fifth) (.+?) (?:each|this) turn$/i);
   if (!match) return fitsCast(card, spell, subject, watcher);
@@ -307,13 +315,15 @@ function fitsCastCount(card, spell, subject, watcher) {
   const count = spellsThisTurn.filter((cast) => fitsCast(cast.card, cast.spell, words, watcher) !== false).length;
   const wanted = ORDINALS.indexOf(match[1].toLowerCase()) + 1;
   if (count < wanted) return false;
-  return count === wanted ? fits : null;
+  if (count === wanted) return fits;
+  return turn ? false : null;
 }
 
 // Runs when a land is played from the hand. Other cards that enter from there are cast.
 function triggerOnPlay(card) {
   landsPlayed += 1; // see lands.js
   showLandsLeft();
+  theirsOnPlay(card); // see theirs.js
   for (const trigger of findTriggers(PLAY_TRIGGER)) {
     const { watcher, match: [, subject, effect] } = trigger;
     if (watcher === card) continue;
@@ -326,7 +336,8 @@ function triggerOnPlay(card) {
 
 // Runs once a spell has been paid for, before it resolves.
 function triggerOnCast(card, spell) {
-  spellsThisTurn.push({ card, spell });
+  spellsThisTurn = [...spellsThisTurn, { card, spell }];
+  theirsOnCast(card, spell); // see theirs.js
   for (const trigger of findTriggers(CAST_TRIGGER)) {
     const { watcher, match: [, subject, effect] } = trigger;
     if (watcher === card) continue;

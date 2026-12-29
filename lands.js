@@ -27,6 +27,7 @@ function extraLandsFrom(card) {
 }
 
 function landsLeft() {
+  if (turnOwner) return 0; // another player's turn
   const inPlay = cards.filter((card) => isOnBattlefield(card) && !card.notEntered && !card.given && currentFace(card));
   const allowed = inPlay.reduce((total, card) => total + extraLandsFrom(card), 1 + extraLands);
   return Math.max(0, allowed - landsPlayed);

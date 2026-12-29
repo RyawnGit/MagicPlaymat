@@ -37,6 +37,7 @@ function resetEvents() {
   furthestPhase = 0;
   attackedAlready.clear();
   drawnThisTurn = 0;
+  drawStepTurn = 0; // see theirs.js
 }
 
 function doLater(phaseName, card, text, run) {
@@ -57,19 +58,24 @@ function phaseTriggers(wanted) {
   return findTriggers(PHASE_TRIGGER).filter(({ match }) => phasesFor(match[1]).includes(wanted));
 }
 
+function startLaterEffects(wanted) {
+  const due = laterEffects.filter((later) => later.phase === wanted);
+  laterEffects = laterEffects.filter((later) => later.phase !== wanted);
+  for (const { card, text, run } of due) {
+    // A Pact stays on show until it's paid for or clicked, as forgetting it loses the game.
+    if (PAYS_LATER.test(text)) showReminder(card, capitalize(text), true); // see enter.js
+    queueTrigger(card, text, run);
+  }
+}
+
 // Runs when a phase starts.
 function triggerOnPhase() {
   attackedAlready.clear();
   const now = turn * PHASES.length + phase;
   if (!turn || now <= furthestPhase) return;
   furthestPhase = now;
-  const due = laterEffects.filter((later) => later.phase === phase);
-  laterEffects = laterEffects.filter((later) => later.phase !== phase);
-  for (const { card, text, run } of due) {
-    // A Pact stays on show until it's paid for or clicked, as forgetting it loses the game.
-    if (PAYS_LATER.test(text)) showReminder(card, capitalize(text), true); // see enter.js
-    queueTrigger(card, text, run);
-  }
+  startLaterEffects(phase);
+  theirsOnPhase(); // see theirs.js
   if (PHASES[phase] === 'Main 1') addLoreCounters(); // see sagas.js
   phaseTriggers(phase).forEach((trigger) => startTrigger(trigger, trigger.match[2], trigger.watcher, true));
 }
@@ -256,6 +262,7 @@ function cardLeaving(card, place) {
   if (place === 'exile') startEvents('exiled', card);
   if (place !== 'graveyard') return;
   startEvents('dies', card);
+  theirsOnDeath(card); // see theirs.js
   triggerRevival(card);
   const sacrificed = eventTriggers('sacrificed', card);
   if (isSacrificing) startEvents('sacrificed', card, sacrificed);
@@ -287,11 +294,12 @@ function cardIntoGraveyard(card, isFromLibrary) {
   if (isFromLibrary) startEvents('milled', card);
 }
 
-// Every draw. "Your second card each turn" counts from Next turn.
+// Every draw. "Your second card each turn" counts in whoever's turn it is.
 function cardsDrawn(amount) {
   if (!amount || mulligan) return;
   const before = drawnThisTurn;
   drawnThisTurn += amount;
+  theirsOnDraw(amount, before); // see theirs.js
   for (const trigger of findTriggers(EVENT_TRIGGER)) {
     const what = trigger.match[1].match(DRAW_HEAD)?.[1];
     if (!what) continue;
@@ -357,8 +365,8 @@ function offerAttack(card) {
 
 // tap says if Cancel took the tap back, see counters.js.
 function triggerOnTap(card) {
-  const isFirst = !turn || card.tappedOn !== turn;
-  card.tappedOn = turn;
+  const isFirst = !turn || card.tappedOn !== turnMark();
+  card.tappedOn = turnMark();
   for (const { trigger, isSure } of eventTriggers('tapped', card)) {
     const effect = trigger.match[2].replace(/^if it's the first time that \w+ has become tapped this turn, /i, '');
     if (/^until end of turn, if /i.test(effect) || (effect !== trigger.match[2] && !isFirst)) continue;

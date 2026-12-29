@@ -200,12 +200,13 @@ function exileToPlay(source, amount, { until, isFree }) {
   if (names.length) announce(`${source.name} exiled ${names.join(', ')}. Can be played${until === 'always' ? '' : ` until the end of ${until}`}`, 5000);
 }
 
-// Runs as a turn starts. Cards that can't be played any more go to the exile pile.
-function endPermissions() {
+// Runs as any player's turn ends. Cards that can't be played any more go to the exile pile.
+// yourNext is the number of your next turn.
+function endPermissions(yourNext) {
   turnPermissions = [];
   for (const card of cards.filter(({ playable }) => playable)) {
     const { until, turn: since } = card.playable;
-    if (until === 'always' || turn <= since + (until === 'next turn' ? 1 : 0)) continue;
+    if (until === 'always' || yourNext <= since + (until === 'next turn' ? 1 : 0)) continue;
     card.playable = null;
     if (card.pile !== 'exile') continue;
     Object.assign(card, pileSpot(card, 'exile'));

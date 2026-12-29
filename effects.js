@@ -433,7 +433,7 @@ const SPELL_PLACES = { graveyard: 'Graveyard', exile: 'Exile', hand: 'Hand', shu
 const EXILES_INSTEAD = /^if an? (card(?: or token)?|card you didn't control|instant or sorcery card|(\w+) or (\w+) permanent, spell, or card not on the battlefield) would be put into (a|your|an opponent's) graveyard(?: from anywhere)?(?: this turn)?, (?:instead )?exile (?:it|that card)\b/i;
 
 // The card that sends this one to exile instead of the graveyard, if there is one. Other
-// players' cards are the ones in World effects.
+// players' cards are the ones on the table.
 function exilesInstead(card) {
   const sources = effectSources().map((source) => ({
     source,

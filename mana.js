@@ -2,7 +2,7 @@
 // Uses NUMBER_WORDS and readWord from deck.js.
 //
 // A "source" is a card whose effects count: one on the playmat, or another
-// player's card from the World effects list, which has foreign set to true.
+// player's card from the table, which has foreign set to true.
 
 const MANA_COLORS = ['W', 'U', 'B', 'R', 'G', 'C'];
 const BASIC_LAND_COLORS = { Plains: 'W', Island: 'U', Swamp: 'B', Mountain: 'R', Forest: 'G' };
@@ -46,7 +46,7 @@ function printedTypeLine(card) {
 }
 
 // How many of a counter are on a card, or of every kind without a name. Cards
-// from the World effects list have none.
+// from the table have none.
 function counterCount(card, name) {
   const counters = card.counters || {};
   return name ? counters[name.toLowerCase()] || 0

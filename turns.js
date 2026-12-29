@@ -1,13 +1,15 @@
 // Turns and phases. The buttons are in the hand window. The playmat shows the
 // current turn and phase, and clicking that goes to the next phase. Uses functions
-// from app.js, attach.js and mana.js.
+// from app.js, attach.js, mana.js, stack.js and world.js. After your turn, each other player's is one
+// press, without phases.
 
 // Next turn untaps everything, then starts in the first of these.
 const PHASES = ['Upkeep', 'Draw', 'Main 1', 'Combat', 'Main 2', 'End step', 'Cleanup'];
 const MAX_NAMES = 3; // cards listed in one announcement
 
-let turn = 0; // 0 until Next turn is first clicked
-let phase = 0; // a position in PHASES
+let turn = 0; // yours, and 0 until Next turn is first clicked
+let turnOwner = 0; // whose turn it is, as a position in players. 0 is you
+let phase = 0; // a position in PHASES. Always the last one in another player's turn
 let phaseHistory = []; // what to restore when going back, oldest first
 
 function isPlayingTurns() {
@@ -18,31 +20,61 @@ function updateTurn() {
   const isPlaying = isPlayingTurns();
   const display = document.getElementById('turn-display');
   display.hidden = !isPlaying;
-  display.textContent = turn ? `Turn ${turn} \u00b7 ${PHASES[phase]}` : 'Pregame';
+  display.textContent = turnOwner ? `${players[turnOwner]}'s turn` : turn ? `Turn ${turn} \u00b7 ${PHASES[phase]}` : 'Pregame';
+  display.style.color = turnOwner ? PLAYER_COLORS[turnOwner] : '';
   showLandsLeft(); // see lands.js
   cards.forEach(showGiven); // see given.js
   if (!handWindow) return;
 
   const find = (id) => handWindow.document.getElementById(id);
+  find('previous-phase').disabled = !isPlaying || !phaseHistory.length;
+  if (turnOwner) showTheirTurn(find, isPlaying);
+  else showYourTurn(find, isPlaying);
+  showSeats(); // see stack.js
+  showTable(); // see world.js
+}
+
+// The blue button is whichever one carries the game on.
+function showYourTurn(find, isPlaying) {
   // After the last phase, only Next turn can start another turn.
   const next = turn ? PHASES[phase + 1] : undefined;
-  find('previous-phase').disabled = !isPlaying || !phaseHistory.length;
   find('next-turn').disabled = !isPlaying;
+  find('next-turn').textContent = 'Next turn';
   find('next-phase').disabled = !isPlaying || !next;
   find('next-phase').textContent = next ? `Next: ${next}` : 'Next phase';
-  // The blue button is whichever one carries the game on.
   find('next-phase').classList.toggle('primary', Boolean(next));
   find('next-turn').classList.toggle('primary', !next);
-  find('phase-strip').replaceChildren(...PHASES.map((name, i) => {
-    const step = document.createElement('span');
-    step.textContent = name;
-    step.classList.toggle('current', Boolean(turn) && i === phase);
+  find('phase-strip').replaceChildren(...PHASES.map((name, i) => createStep(name, Boolean(turn) && i === phase)));
+}
+
+function showTheirTurn(find, isPlaying) {
+  const next = nextPlayer();
+  find('next-turn').disabled = !isPlaying || !next; // the other button does it
+  find('next-turn').textContent = 'My turn';
+  find('next-turn').classList.remove('primary');
+  find('next-phase').disabled = !isPlaying;
+  find('next-phase').textContent = next ? `Next: ${shorten(players[next], 9)}` : 'My turn';
+  find('next-phase').classList.add('primary');
+  find('phase-strip').replaceChildren(...seatOrder().filter((player) => !outPlayers.includes(player)).map((player) => {
+    const step = createStep(players[player] + (player === turnOwner ? "'s turn" : ''), player === turnOwner);
+    step.style.borderColor = PLAYER_COLORS[player];
+    if (player === turnOwner) step.style.color = PLAYER_COLORS[player];
     return step;
   }));
 }
 
+function createStep(name, isCurrent) {
+  const step = document.createElement('span');
+  step.textContent = name;
+  step.classList.toggle('current', isCurrent);
+  return step;
+}
+
 function resetTurns() {
   turn = 0;
+  turnOwner = 0;
+  outPlayers = []; // see world.js
+  opponentCount = players.length - 1; // see triggers.js
   spellsThisTurn = []; // see triggers.js
   turnEffects = []; // see counters.js
   turnPermissions = []; // see zones.js
@@ -53,6 +85,25 @@ function resetTurns() {
   phaseHistory = [];
 }
 
+// ---------- Whose turn ----------
+
+// Everyone, starting with whoever's turn it is. Triggers go on the stack in this order.
+function turnOrder() {
+  const seats = seatOrder(); // see stack.js
+  const now = seats.indexOf(turnOwner);
+  return [...seats.slice(now), ...seats.slice(0, now)];
+}
+
+// Who goes next, or 0 if it's you.
+function nextPlayer() {
+  return turnOrder().slice(1).find((player) => !outPlayers.includes(player)) ?? 0;
+}
+
+// For "once each turn": different for every player's turn.
+function turnMark() {
+  return turnOwner ? `${turn}/${turnOwner}` : turn;
+}
+
 // ---------- Changing phase ----------
 
 // Empties mana for the next phase, remembering how everything was before.
@@ -61,6 +112,9 @@ function leavePhase(isTurnOver) {
   const keepBox = handWindow?.document.getElementById('keep-mana');
   const before = {
     turn,
+    turnOwner,
+    spellsThisTurn,
+    drawnThisTurn,
     phase,
     mana: { ...pool },
     kept: { ...keptThisTurn },
@@ -87,7 +141,11 @@ function leavePhase(isTurnOver) {
 function previousPhase() {
   if (!isPlayingTurns() || !phaseHistory.length) return;
   const before = phaseHistory.pop();
-  if (before.turn !== turn) ({ landsPlayed = 0, extraLands = 0 } = before);
+  const owner = before.turnOwner ?? 0; // older saved games have none of these
+  if (before.turn !== turn || owner !== turnOwner) {
+    ({ landsPlayed = 0, extraLands = 0, spellsThisTurn = [], drawnThisTurn = 0 } = before);
+  }
+  turnOwner = owner;
   turn = before.turn;
   phase = before.phase;
   attackedAlready.clear(); // for another combat
@@ -113,7 +171,7 @@ function previousPhase() {
   before.stunned.filter(isStillInPlay).forEach((card) => changeCounters(card, 'stun', 1));
 
   updateTurn();
-  const place = turn ? `${PHASES[phase]}${retapped.length ? `, turn ${turn}` : ''}` : 'pregame';
+  const place = turnOwner ? `${players[turnOwner]}'s turn` : turn ? `${PHASES[phase]}${retapped.length ? `, turn ${turn}` : ''}` : 'pregame';
   announce(`Back to ${place}`);
 }
 
@@ -121,9 +179,11 @@ function isStillInPlay(card) {
   return cards.includes(card) && isOnBattlefield(card);
 }
 
-// For the shortcuts. Only the Next turn button starts a new turn.
+// For the shortcuts. Only the buttons start or end your turn.
 function stepPhase() {
-  if (turn && phase < PHASES.length - 1) nextPhase();
+  if (turnOwner && nextPlayer()) passTurn();
+  else if (turnOwner) announce('Click My turn to start your turn');
+  else if (turn && phase < PHASES.length - 1) nextPhase();
   else announce('Click Next turn to start a turn');
 }
 
@@ -152,7 +212,7 @@ function stopsTurnDraw(source) {
 
 // Going to the draw step draws a card, but not again after going back.
 function nextPhase() {
-  if (!turn || phase >= PHASES.length - 1) return;
+  if (!turn || turnOwner || phase >= PHASES.length - 1) return;
   const isDrawStep = PHASES[phase + 1] === 'Draw' && turn * PHASES.length + phase + 1 > furthestPhase; // see events.js
   const stopper = isDrawStep && effectSources().find(stopsTurnDraw);
   const isDrawing = isDrawStep && !stopper;
@@ -211,20 +271,52 @@ function emptyMana(isTurnOver) {
   return messages;
 }
 
-function nextTurn() {
-  if (isEndStepNeeded()) { // see events.js
+// "At the beginning of the next end step" also happens in other players' turns. Returns whether
+// there was something to do first.
+function stopForEndStep() {
+  const endStep = PHASES.indexOf('End step');
+  if (turnOwner ? !laterEffects.some((later) => later.phase === endStep) : !isEndStepNeeded()) return false; // see events.js
+  if (turnOwner) startLaterEffects(endStep);
+  else {
     leavePhase(false);
-    phase = PHASES.indexOf('End step');
+    phase = endStep;
     updateTurn();
-    announce('End step first. Then click Next turn again', 4000);
     triggerOnPhase();
-    return;
   }
+  announce(`End step first. Then click ${turnOwner ? 'the button' : 'Next turn'} again`, 4000);
+  return true;
+}
+
+// What ends with any player's turn. Returns what to tell opponents.
+function endTurn() {
   const messages = leavePhase(true);
-  turn += 1;
   spellsThisTurn = [];
   drawnThisTurn = 0;
-  endPermissions(); // see zones.js
+  endPermissions(turn + 1); // see zones.js
+  return messages;
+}
+
+// To the next player's turn, which is just one step.
+function passTurn() {
+  const next = nextPlayer();
+  if (!turn || !next) {
+    nextTurn();
+    return;
+  }
+  if (stopForEndStep()) return;
+  const messages = endTurn();
+  turnOwner = next;
+  phase = PHASES.length - 1;
+  updateTurn();
+  announce([`${players[next]}'s turn`, ...messages].join('. '), 4000);
+}
+
+// Starts your next turn, past anyone who hasn't had theirs.
+function nextTurn() {
+  if (stopForEndStep()) return;
+  const messages = endTurn();
+  turn += 1;
+  turnOwner = 0;
   cards.forEach((card) => { card.loyaltyUses = 0; });
   phase = 0;
 

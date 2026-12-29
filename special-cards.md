@@ -332,7 +332,7 @@ Abnormal Endurance; Ashnod's Intervention; Banishing Knack; Commando Raid; Defil
 
 ## Exiles a resolved spell instead, like Rest in Peace (12)
 
-Resolved instants and sorceries go to the graveyard by themselves, unless one of these exiles them. For cards about an opponent's graveyard, that's one in World effects. A spell that says where it goes, like Temporal Mastery or Beacon of Creation, goes there.
+Resolved instants and sorceries go to the graveyard by themselves, unless one of these exiles them. For cards about an opponent's graveyard, that's one on the table. A spell that says where it goes, like Temporal Mastery or Beacon of Creation, goes there.
 
 Dauthi Voidwalker; Dryad Militant; Emet-Selch, Unsundered // Hades, Sorcerer of Eld; Festival of Embers; Forbidden Crypt; Leyline of the Void; Necrodominance; Rest in Peace; Sanctifier en-Vec; Valgavoth, Terror Eater; Yawgmoth's Agenda; Yawgmoth's Will
 
@@ -342,7 +342,23 @@ Asks which creature as it enters. Yours are listed, and any other is found with 
 
 Deadpool, Trading Card
 
+## Other players' cards on the table
+
+Click a player's square in the hand window to add their cards. Besides effects on lands, mana and costs, the app reads these from their wording. The names are the ones tried in the app's tests.
+
+Goes on the stack when you cast, draw, play a land, or something of yours enters or dies, or in your upkeep:
+
+Authority of the Consuls; Blood Artist; Burgeoning; Esper Sentinel; Mystic Remora; Orcish Bowmasters; Rhystic Study; Smothering Tithe; Soul Warden; Sulfuric Vortex
+
+Warns you before you cast. Your own count too, if they stop you:
+
+City of Solitude; Deafening Silence; Drannith Magistrate; Ethersworn Canonist; Gaddock Teeg; Grafdigger's Cage; Grand Abolisher; Rule of Law; Teferi, Time Raveler
+
+Limits on drawing, searching or activating abilities aren't read. For anything the app misses, click **+** beside the card.
+
 ## Only named in one place
+
+The table's quick buttons are a fixed list too: Rhystic Study; Mystic Remora; Esper Sentinel; Smothering Tithe; Orcish Bowmasters; Deafening Silence; Rule of Law; Drannith Magistrate; Grand Abolisher; Thalia, Guardian of Thraben
 
 The stack's **Common triggers** button is a fixed list, just for adding them quickly:
 

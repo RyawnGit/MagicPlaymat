@@ -1,6 +1,7 @@
 // Crystal, Inhuman Princess counts how much damage she has dealt to each opponent, not all of
 // them together. It's kept if she leaves and comes back, as they've still lost that life. The
-// number is in the corner of her art, with streaks of the four elements sweeping around it.
+// number is in the corner of her art, with streaks of the four elements sweeping around it
+// unless Bling is off in Settings.
 // Uses functions from app.js.
 
 const PINGS_BY_COLORS = /\bdeals X damage to each opponent, where X is the number of colors that spell is\b/i;
@@ -49,7 +50,7 @@ const STREAKS = [
 
 function addPings(card, amount) {
   if (!PINGS_BY_COLORS.test(currentFace(card)?.text)) return;
-  card.pings += amount;
+  card.pings = (card.pings || 0) + amount; // games saved before this have none
   showPings(card);
 }
 
@@ -81,13 +82,17 @@ function showPings(card) {
 
 let isDrawingStreaks = false;
 
-// Draws every frame, for as long as a counter is showing.
+// Draws every frame, for as long as a counter is showing. With Bling off, only the dot.
 function startStreaks() {
+  if (!handOptions.bling) {
+    document.querySelectorAll('.pings canvas').forEach((canvas) => drawStreaks(canvas.getContext('2d'), 0, []));
+    return;
+  }
   if (isDrawingStreaks) return;
   isDrawingStreaks = true;
   const draw = (time) => {
     const canvases = document.querySelectorAll('.pings canvas');
-    isDrawingStreaks = canvases.length > 0;
+    isDrawingStreaks = handOptions.bling && canvases.length > 0;
     if (!isDrawingStreaks) return;
     canvases.forEach((canvas) => drawStreaks(canvas.getContext('2d'), time / 1000));
     requestAnimationFrame(draw);
@@ -131,12 +136,12 @@ function layerParts(streak, { width, colors: [head, middle, tail], side, wave },
   });
 }
 
-function drawStreaks(pen, seconds) {
+function drawStreaks(pen, seconds, shown = STREAKS) {
   pen.setTransform(1, 0, 0, 1, 0, 0);
   pen.clearRect(0, 0, pen.canvas.width, pen.canvas.height);
   pen.setTransform(PINGS_DETAIL, 0, 0, PINGS_DETAIL, pen.canvas.width / 2, pen.canvas.height / 2);
   pen.lineCap = 'round';
-  const streaks = STREAKS.map((streak) => ({ streak, layers: streak.layers.map((layer) => layerParts(streak, layer, seconds)) }));
+  const streaks = shown.map((streak) => ({ streak, layers: streak.layers.map((layer) => layerParts(streak, layer, seconds)) }));
   for (const isFront of [false, true]) {
     if (isFront) drawDot(pen);
     for (const { streak, layers } of streaks) {

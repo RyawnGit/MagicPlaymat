@@ -1,108 +1,163 @@
-// The World effects panel in the hand window: other players' cards that affect
-// this board, like Yavimaya. They stay off the playmat, but are announced on it.
-// Uses functions from app.js, tokens.js and mana.js.
+// The table in the hand window: what matters on each other player's board, like Rhystic Study
+// or Yavimaya. Their cards stay off the playmat, but are announced on it. What they do to you is
+// in theirs.js, and mana.js for lands, mana and costs.
+// Uses functions from app.js, deck.js, inspect.js, stack.js, theirs.js, tokens.js and turns.js.
 
-let worldEffects = []; // sources for mana.js, cleared for each new game
+const TABLE_CARDS = [ // one click to add
+  'Rhystic Study', 'Mystic Remora', 'Esper Sentinel', 'Smothering Tithe', 'Orcish Bowmasters',
+  'Deafening Silence', 'Rule of Law', 'Drannith Magistrate', 'Grand Abolisher', 'Thalia, Guardian of Thraben',
+];
 
-function addWorldEffect(data) {
-  const source = { data, name: data.name, foreign: true };
-  worldEffects.push(source);
+// Each is { data, name, image, foreign, player }. Cleared for each new game.
+let worldEffects = [];
+let outPlayers = []; // who has lost, so their turn is skipped
+let tablePlayer = 1; // who the next card is added for
+let showTable = () => {}; // set each time the hand window opens
+let openTable = () => {};
+
+function addWorldEffect(data, player = tablePlayer) {
+  const source = { data, name: data.name, image: data.image, foreign: true, player };
+  worldEffects = [...worldEffects, source];
   updateAnyColor();
-  announce(`World effect: ${data.name}`);
+  announce(`${players[player]} has ${data.name}`);
+  showTable();
   return source;
 }
 
 function removeWorldEffect(source) {
   worldEffects = worldEffects.filter((other) => other !== source);
   updateAnyColor();
-  announce(`World effect ended: ${source.name}`);
+  announce(`${players[source.player]} no longer has ${source.name}`);
+  showTable();
 }
 
-function setUpWorldEffects(find) {
-  const text = find('world-text');
-  const results = find('world-results');
-  const current = find('world-current');
-  const addButton = find('add-world');
-  const removeButton = find('remove-world');
-  const showStatus = (message) => { find('world-status').textContent = message; };
-  let found = [];
+function toggleOut(player) {
+  const isOut = outPlayers.includes(player);
+  outPlayers = isOut ? outPlayers.filter((other) => other !== player) : [...outPlayers, player];
+  opponentCount = Math.max(1, players.length - 1 - outPlayers.length); // see triggers.js
+  announce(isOut ? `${players[player]} is back in` : `${players[player]} is out of the game`);
+  updateTurn(); // also shows the table again
+}
+
+function triggerLines(source) {
+  return linesOf(source).filter((line) => /\bwhen(?:ever)?\b|\bat the beginning of\b/i.test(line));
+}
+
+// For what the app can't see, like something another opponent did.
+function addTheirTrigger(source) {
+  setStack([...stack, {
+    name: source.name, image: source.image, kind: 'Trigger', player: source.player, text: triggerLines(source).join(' '),
+  }]);
+}
+
+function setUpTable(find) {
+  const doc = find('table-panel').ownerDocument;
+  const search = find('table-search');
+  const choices = find('table-choices');
+  const showStatus = (message) => { find('table-status').textContent = message; };
   let timer = 0;
   let latest = 0; // so a slow, older search can't replace a newer one
 
-  function fill(list, items) {
-    list.replaceChildren(...items.map((item, i) => {
-      const option = list.ownerDocument.createElement('option');
-      option.value = i;
-      option.textContent = item.name;
-      return option;
-    }));
+  function add(data) {
+    const source = addWorldEffect(data);
+    clearSearch();
+    showStatus(isReadByApp(source) ? '' : `${data.name} is listed, but the app can't do what it says.`);
   }
 
-  function updateButtons() {
-    addButton.disabled = results.selectedIndex === -1;
-    removeButton.disabled = current.selectedIndex === -1;
+  async function addByName(name) {
+    showStatus(`Loading ${name}...`);
+    try {
+      const [found] = await fetchCollection([{ name }], () => {});
+      add(toCard(found));
+    } catch (error) {
+      showStatus(errorMessage(error));
+    }
   }
 
-  function showFound(cardsFound) {
-    found = cardsFound;
-    fill(results, found);
-    results.selectedIndex = found.length ? 0 : -1;
-    updateButtons();
+  function clearSearch() {
+    clearTimeout(timer);
+    latest += 1;
+    search.value = '';
+    choices.replaceChildren(...TABLE_CARDS.map((name) => createButton(name, () => addByName(name))));
   }
 
-  function showCurrent() {
-    fill(current, worldEffects);
-    current.selectedIndex = -1;
-    updateButtons();
-  }
-
-  text.addEventListener('input', () => {
+  search.addEventListener('input', () => {
     clearTimeout(timer);
     latest += 1;
     const thisSearch = latest;
-    const query = text.value.trim();
-    showFound([]);
+    const query = search.value.trim();
     showStatus('');
+    if (!query) clearSearch();
     if (query.length < 2) return;
     timer = setTimeout(async () => {
       showStatus('Searching...');
       try {
-        const matches = await searchScryfall(query);
+        const found = await searchScryfall(query);
         if (thisSearch !== latest) return;
-        showFound(matches);
-        showStatus(matches.length ? '' : 'No cards found.');
+        choices.replaceChildren(...found.map((data) => createButton(data.name, () => add(data))));
+        showStatus(found.length ? '' : 'No cards found.');
       } catch (error) {
         if (thisSearch === latest) showStatus(errorMessage(error));
       }
     }, SEARCH_DELAY_MS);
   });
-  results.addEventListener('change', updateButtons);
-  current.addEventListener('change', updateButtons);
 
-  addButton.addEventListener('click', () => {
-    const data = found[results.selectedIndex];
-    if (!data) return;
-    const source = addWorldEffect(data);
-    text.value = '';
-    showFound([]);
-    showCurrent();
-    showStatus(hasKnownEffect(source)
-      ? `${data.name} now affects your cards.`
-      : `${data.name} is listed, but the app can't apply its effect.`);
-  });
-  removeButton.addEventListener('click', () => {
-    const source = worldEffects[current.selectedIndex];
-    if (!source) return;
-    removeWorldEffect(source);
-    showCurrent();
-    showStatus('');
-  });
+  function createStrip(source) {
+    const strip = createPart(doc, 'div', 'table-card');
+    const picture = createPart(doc, 'img', '');
+    picture.src = source.image ?? source.data.image;
+    picture.alt = source.name;
+    picture.title = source.name;
+    picture.draggable = false;
+    picture.addEventListener('click', () => inspect({ data: source.data }));
+    strip.append(picture);
+    if (triggerLines(source).length) {
+      const again = createButton('+', () => addTheirTrigger(source));
+      again.title = 'It triggered: put it on the stack';
+      strip.append(again);
+    }
+    const remove = createButton('\u2715', () => removeWorldEffect(source));
+    remove.title = "It's gone";
+    strip.append(remove);
+    return strip;
+  }
 
-  find('open-world').addEventListener('click', () => {
+  function createColumn(player, seat) {
+    const column = createPart(doc, 'div', 'table-player');
+    const isOut = outPlayers.includes(player);
+    column.style.setProperty('--player', PLAYER_COLORS[player]);
+    column.classList.toggle('active', player === tablePlayer);
+    column.classList.toggle('out', isOut);
+    const head = createPart(doc, 'header', '');
+    head.append(createPart(doc, 'strong', '', players[player]));
+    column.append(head);
+    if (!player) {
+      column.append(createPart(doc, 'p', '', 'Your seat. Your own cards are on the playmat.'));
+      return column;
+    }
+    const out = createButton(isOut ? 'Back in' : 'Out', () => toggleOut(player));
+    out.title = isOut ? 'Give them turns again' : 'They lost, so skip their turns';
+    head.append(createButton('Sit here', () => moveSeat(seat)), out);
+    column.append(...worldEffects.filter((source) => source.player === player).map(createStrip));
+    column.addEventListener('click', (e) => {
+      if (e.target.closest('button')) return;
+      tablePlayer = player;
+      showTable();
+    });
+    return column;
+  }
+
+  showTable = () => {
+    if (find('table-panel').hidden) return;
+    find('table-title').textContent = `Add for ${players[tablePlayer]}`;
+    find('table-players').replaceChildren(...seatOrder().map(createColumn));
+  };
+  openTable = (player) => {
+    if (player) tablePlayer = player;
     showStatus('');
-    showCurrent();
-    find('world-panel').hidden = false;
-    text.focus();
-  });
-  find('close-world').addEventListener('click', () => { find('world-panel').hidden = true; });
+    clearSearch();
+    find('table-panel').hidden = false;
+    showTable();
+  };
+  find('close-table').addEventListener('click', () => { find('table-panel').hidden = true; });
 }

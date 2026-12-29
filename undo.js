@@ -53,6 +53,9 @@ function captureGame() {
     spots: { ...spots },
     topZ,
     turn,
+    turnOwner,
+    outPlayers,
+    drawStepTurn,
     phase,
     phaseHistory: [...phaseHistory],
     pool: { ...pool },
@@ -87,9 +90,9 @@ function summarise(state) {
       Boolean(fields.playable), fields.chosenType, fields.pings, timesCast,
     ]),
     state.library.map(({ name }) => name),
-    state.turn, state.phase, state.pool, state.quietNames,
+    state.turn, state.turnOwner, state.outPlayers, state.phase, state.pool, state.quietNames,
     state.floating.map(({ mana, restriction }) => [mana, restriction]),
-    state.worldEffects.map(({ name }) => name),
+    state.worldEffects.map(({ name, player }) => [name, player]),
     state.stack.map(({ name, kind, text, player }) => [name, kind, text, player]),
     state.laterEffects.map(({ text }) => text),
   ]);
@@ -217,9 +220,10 @@ function restoreGame(state) {
   cards = after;
   library = [...state.library];
   ({ topZ, turn, phase, lastBatch, opponentCount, drawnThisTurn, furthestPhase } = state);
-  ({ landsPlayed = 0, extraLands = 0 } = state); // older saved games have none
+  // Older saved games have none of these.
+  ({ landsPlayed = 0, extraLands = 0, turnOwner = 0, outPlayers = [], drawStepTurn = 0 } = state);
   phaseHistory = [...state.phaseHistory];
-  worldEffects = [...state.worldEffects];
+  worldEffects = state.worldEffects.map((source) => ({ player: 1, image: source.data.image, ...source }));
   spellsThisTurn = [...state.spellsThisTurn];
   turnEffects = [...state.turnEffects];
   turnPermissions = [...state.turnPermissions];

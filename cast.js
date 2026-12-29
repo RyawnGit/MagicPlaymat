@@ -115,7 +115,8 @@ function castCard(card, isCommander, from = 'hand', fromWay = null) {
     }),
   }], 1);
   // Asks first if it can be cast another way, like Force of Will or with overload.
-  const chooseWay = (spell) => {
+  const chooseWay = (spell) => checkCastLimits(card, spell, isCommander ? 'command' : from, () => chooseCost(spell)); // see theirs.js
+  const chooseCost = (spell) => {
     if (fromWay) {
       pay(spell, { ...fromWay, mana: fromWay.mana ?? spell.manaCost });
       return;

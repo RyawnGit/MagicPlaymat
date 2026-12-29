@@ -83,7 +83,6 @@ function setUpInspect(find) {
   let latest = 0; // so a slow, older search can't replace a newer one
 
   showInspected = () => {
-    updateStackPanel(); // it can add the card showing
     picture.hidden = !inspected;
     drawTextBox(picture, inspected?.data, false, 'xMidYMid meet'); // see textbox.js
     find('inspect-tip').hidden = Boolean(inspected);

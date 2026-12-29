@@ -194,7 +194,7 @@
     }
 
     /* Any face-down card: the Magic card back, or a plain sleeve.
-       app.js sets the colours from the Customise panel. */
+       app.js sets the colours from Settings, Look. */
     .back {
       width: 126px;
       height: 176px;
@@ -347,7 +347,7 @@
 <body>
   <main id="playmat">
     <!-- The last digits go up by 1 with every push to GitHub: v0.00011, v0.00012. -->
-    <span id="version">v0.00025</span>
+    <span id="version">v0.00026</span>
     <div id="command-zone" class="zone"><span class="zone-label">Command zone</span><div id="commander-tax" title="Extra cost to cast your commander again" hidden></div></div>
     <div id="exile" class="zone"><span class="zone-label">Exile <span id="exile-count">0</span></span></div>
     <div id="graveyard" class="zone"><span class="zone-label">Graveyard <span id="graveyard-count">0</span></span></div>
@@ -362,7 +362,17 @@
       <p id="search-detail"></p>
     </div>
     <!-- What's waiting to resolve. Filled in by stack.js, and can be dragged. -->
-    <div id="stack" hidden></div>
+    <div id="stack" hidden>
+      <div id="stack-list"></div>
+      <!-- For other players' cards, which the app can't see. -->
+      <div id="stack-adding" hidden>
+        <div id="stack-players"></div>
+        <div id="stack-kinds"></div>
+        <input id="stack-search" autocomplete="off" spellcheck="false" aria-label="Search for any card" placeholder="Search for any card">
+        <div id="stack-choices"></div>
+        <button id="clear-stack" type="button">Clear all</button>
+      </div>
+    </div>
     <div id="stack-text" hidden></div>
     <!-- A loop being shown to opponents. Filled in by loop.js, and can be dragged. -->
     <div id="loop" hidden></div>
@@ -506,24 +516,22 @@
       [data-icon="layers"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 4l9 5-9 5-9-5zM3 14l9 5 9-5'/%3E%3C/svg%3E"); }
       [data-icon="grid"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z'/%3E%3C/svg%3E"); }
       [data-icon="cards"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 4h11v14H8zM5 8v13h10'/%3E%3C/svg%3E"); }
-      [data-icon="drop"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3c4 5 6 8 6 11a6 6 0 0 1-12 0c0-3 2-6 6-11z'/%3E%3C/svg%3E"); }
       [data-icon="more"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12h.01M12 12h.01M19 12h.01'/%3E%3C/svg%3E"); }
       [data-icon="left"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M19 12H5M11 6l-6 6 6 6'/%3E%3C/svg%3E"); }
       [data-icon="right"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12h14M13 6l6 6-6 6'/%3E%3C/svg%3E"); }
       [data-icon="turn"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 11a8 8 0 1 0-2 6M20 4v7h-7'/%3E%3C/svg%3E"); }
       [data-icon="search"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4'/%3E%3C/svg%3E"); }
       [data-icon="shuffle"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 7h4l10 10h4M3 17h4l3-3M14 10l3-3h4M18 4l3 3-3 3M18 14l3 3-3 3'/%3E%3C/svg%3E"); }
-      [data-icon="clear"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 6l12 12M18 6L6 18'/%3E%3C/svg%3E"); }
+      [data-icon="gear"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3Ccircle cx='12' cy='12' r='7'/%3E%3Cpath d='M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9L7 7M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1'/%3E%3C/svg%3E"); }
       [data-icon="sliders"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 7h9M17 7h3M15 5v4M4 17h3M11 17h9M9 15v4'/%3E%3C/svg%3E"); }
-      [data-icon="world"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c5 5 5 13 0 18M12 3c-5 5-5 13 0 18'/%3E%3C/svg%3E"); }
 
-      /* Fit their longest labels, so the buttons after them never move. */
-      #hand-down {
-        width: 142px;
-      }
-
+      /* Fits its longest label, so the buttons after it never move. */
       #open-stack {
         width: 108px;
+      }
+
+      #hand-tools #next-turn {
+        width: 104px;
       }
 
       #hand-tools #next-phase {
@@ -702,9 +710,7 @@
         width: 100%;
       }
 
-      #saved-decks,
-      #world-results,
-      #world-current {
+      #saved-decks {
         flex: 1;
         min-height: 60px;
       }
@@ -748,82 +754,237 @@
         flex: 0 0 240px;
       }
 
-      #stack-panel {
-        z-index: 999999; /* above every card, under a search opened by a trigger */
-      }
-
-      #stack-panel .panel-side {
-        flex: 0 0 210px;
-      }
-
-      #stack-panel #stack-order {
-        flex: 0 0 320px;
-      }
-
-      #stack-players {
-        display: grid;
-        gap: 4px;
-      }
-
-      .stack-player-choice {
-        display: flex;
-        gap: 6px;
-      }
-
-      .stack-player-choice input:last-child {
-        flex: 1;
-        min-width: 0;
-        border: 2px solid;
-      }
-
-      #stack-quick {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 6px;
-        align-content: flex-start;
-      }
-
-      #stack-quick button {
-        padding: 5px 8px;
-        border: 2px solid var(--line);
-      }
-
-      #stack-middle {
-        flex: 1;
-        min-width: 0;
-        overflow-y: auto;
-      }
-
-      #stack-tabs {
-        margin-bottom: 8px;
-      }
-
-      #stack-tabs .active {
-        border-color: var(--accent);
-        color: var(--accent);
-      }
-
-      #stack-items {
-        flex: 1;
-        min-height: 0;
-        overflow-y: auto;
-      }
-
-      .stack-item {
+      #seats {
         display: flex;
         gap: 4px;
         align-items: center;
-        margin-bottom: 4px;
+        margin-left: auto;
       }
 
-      .stack-item span {
+      #hand-tools #seats button {
+        justify-content: center;
+        width: 34px;
+        padding: 0;
+        border: 2px solid var(--player);
+        background: none;
+        color: var(--player);
+      }
+
+      #hand-tools #seats .own {
+        background: var(--player);
+        color: var(--on-accent);
+        font-weight: bold;
+      }
+
+      /* Whose turn it is. */
+      #seats .current {
+        box-shadow: 0 0 0 1px var(--panel), 0 0 0 3px #fff;
+      }
+
+      #seats .out {
+        opacity: 0.35;
+      }
+
+      #table-panel {
+        flex-direction: column;
+        gap: 6px;
+      }
+
+      #table-top {
+        display: flex;
+        gap: 6px;
+        align-items: flex-start;
+      }
+
+      #table-title {
+        line-height: 32px;
+        white-space: nowrap;
+      }
+
+      #table-search {
+        flex: 0 0 170px;
+      }
+
+      #table-choices {
+        display: flex;
+        flex: 1;
+        flex-wrap: wrap;
+        gap: 4px;
+        max-height: 60px;
+        overflow-y: auto;
+      }
+
+      #table-choices button {
+        padding: 4px 8px;
+        font-size: 13px;
+      }
+
+      #table-status:empty {
+        display: none;
+      }
+
+      #table-players {
+        display: grid;
+        flex: 1;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 8px;
+        min-height: 0;
+      }
+
+      .table-player {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        min-width: 0;
+        padding: 6px;
+        overflow-y: auto;
+        border: 2px solid var(--player);
+        border-radius: 8px;
+      }
+
+      .table-player.active {
+        background: var(--control);
+      }
+
+      .table-player.out {
+        opacity: 0.5;
+      }
+
+      .table-player header,
+      .table-card {
+        display: flex;
+        flex: none;
+        gap: 4px;
+        align-items: center;
+      }
+
+      .table-player strong {
+        flex: 1;
+        overflow: hidden;
+        color: var(--player);
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .table-player header button {
+        padding: 2px 7px;
+        font-size: 12px;
+      }
+
+      /* Only the top of the card, with its name. */
+      .table-card img {
         flex: 1;
         min-width: 0;
+        height: 30px;
+        border-radius: 4px;
+        object-fit: cover;
+        object-position: top;
+        cursor: pointer;
       }
 
-      .stack-item small {
+      .table-card button {
+        width: 22px;
+        height: 30px;
+        padding: 0;
+      }
+
+      #settings-panel {
+        gap: 0;
+        padding: 0;
+      }
+
+      #settings-panel nav {
+        display: flex;
+        flex: 0 0 150px;
+        flex-direction: column;
+        gap: 4px;
+        padding: 10px;
+        border-right: 1px solid var(--line);
+      }
+
+      #settings-panel nav button {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        border-color: transparent;
+        background: none;
+      }
+
+      #settings-panel nav button:hover {
+        background: var(--control-hover);
+      }
+
+      #settings-panel nav .active {
+        border-color: var(--accent);
+        background: var(--control-hover);
+        color: var(--accent);
+      }
+
+      #settings-panel nav button:last-child {
+        margin-top: auto;
+      }
+
+      .settings-page {
+        display: flex;
+        flex: 1;
+        gap: 12px 28px;
+        min-width: 0;
+        padding: 12px 16px;
+      }
+
+      .settings-page[hidden] {
+        display: none;
+      }
+
+      .option {
+        display: flex;
+        gap: 12px;
+        align-items: center;
+        padding-bottom: 8px;
+        border-bottom: 1px solid var(--line);
+        cursor: pointer;
+      }
+
+      .option span {
+        flex: 1;
+      }
+
+      .option small {
         display: block;
-        color: #ccc;
+        color: var(--text-quiet);
+      }
+
+      .option:has(:disabled) {
+        opacity: 0.45;
+        cursor: default;
+      }
+
+      /* A tick box drawn as a switch. */
+      .option input {
+        flex: none;
+        width: 36px;
+        height: 20px;
+        margin: 0;
+        border-radius: 10px;
+        background: radial-gradient(circle at 10px 50%, #fff 7px, transparent 7.5px) #555a66;
+        appearance: none;
+        cursor: inherit;
+      }
+
+      .option input:checked {
+        background: radial-gradient(circle at 26px 50%, #fff 7px, transparent 7.5px) var(--accent);
+      }
+
+      /* Laid out like the seats. */
+      #player-names {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 6px;
+      }
+
+      #player-names input {
+        min-width: 0;
+        border-width: 2px;
       }
 
       .pile-cards {
@@ -908,44 +1069,29 @@
     <!-- The buttons used most, then the rest in menus. -->
     <div id="hand-tools">
       <div class="tool-row">
-        <button id="hand-down" data-icon="down" type="button">Put hand down</button>
-        <button id="open-stack" data-icon="layers" type="button">Stack</button>
+        <button id="open-search" data-icon="search" type="button">Tutor</button>
+        <button id="straighten-board" data-icon="grid" type="button">Straighten board</button>
+        <button id="open-stack" data-icon="layers" type="button" title="Add to the stack, on the playmat">Stack</button>
         <details class="menu">
-          <summary data-icon="grid">Straighten</summary>
+          <summary data-icon="cards">Cards</summary>
           <div class="menu-items">
-            <button id="straighten-board" data-icon="grid" type="button">Straighten board</button>
-            <label><input id="tidy-hand" type="checkbox"> Keep hand straight</label>
-            <label><input id="separate-lands" type="checkbox"> Separate lands</label>
-          </div>
-        </details>
-        <details class="menu">
-          <summary data-icon="cards">Library</summary>
-          <div class="menu-items">
-            <button id="open-search" data-icon="search" type="button">Tutor</button>
             <button id="shuffle" data-icon="shuffle" type="button">Shuffle library</button>
-            <button id="open-piles" data-icon="cards" type="button">Graveyard and exile</button>
+            <button id="open-piles" data-icon="layers" type="button">Graveyard and exile</button>
+            <button id="hand-down" data-icon="down" type="button">Put hand down</button>
           </div>
         </details>
         <details class="menu">
-          <summary data-icon="drop">Mana</summary>
+          <summary data-icon="more">Game</summary>
           <div class="menu-items">
-            <button id="clear-mana" data-icon="clear" type="button">Clear mana</button>
-            <!-- For cards like Birgi: "Until end of turn, you don't lose this mana". -->
-            <label><input id="keep-mana" type="checkbox"> + adds mana kept this turn</label>
-          </div>
-        </details>
-        <details class="menu">
-          <summary data-icon="more">More</summary>
-          <div class="menu-items">
-            <button id="open-import" data-icon="cards" type="button">Decks</button>
-            <button id="open-colors" data-icon="sliders" type="button">Customise</button>
-            <button id="open-world" data-icon="world" type="button">World effects</button>
             <button id="start-loop" data-icon="turn" type="button">Start loop</button>
             <button id="open-log" data-icon="layers" type="button">What happened</button>
-            <button id="open-shortcuts" data-icon="grid" type="button">Shortcuts</button>
+            <!-- For cards like Birgi: "Until end of turn, you don't lose this mana". -->
+            <label><input id="keep-mana" type="checkbox"> + adds mana kept this turn</label>
             <button id="restart-game" data-icon="turn" type="button">Restart game</button>
           </div>
         </details>
+        <div id="seats"></div>
+        <button id="open-settings" data-icon="gear" type="button">Settings</button>
       </div>
       <div class="tool-row">
         <button id="previous-phase" data-icon="left" type="button" title="Left arrow key">Back</button>
@@ -968,33 +1114,6 @@
       </div>
       <select id="inspect-matches" aria-label="Matching cards" hidden></select>
     </div>
-
-    <form id="import-panel" class="panel" autocomplete="off" hidden>
-      <div class="panel-side">
-        <label for="saved-decks">Saved decks</label>
-        <select id="saved-decks" size="5"></select>
-        <div>
-          <button id="open-deck" type="button">Load</button>
-          <button id="edit-deck" type="button">Edit</button>
-          <button id="delete-deck" type="button">Delete</button>
-        </div>
-      </div>
-      <textarea id="decklist" spellcheck="false" aria-label="Decklist" placeholder="Paste your Moxfield decklist here"></textarea>
-      <div class="panel-side">
-        <strong id="edit-title" hidden></strong>
-        <p id="edit-tip" hidden>Change anything here, or paste a new list over the old one. Click a line to see its card.</p>
-        <p>Tip: in Moxfield's export menu, choose <strong>Copy for Moxfield</strong>. It's the only option that keeps your exact printings.</p>
-        <label class="deck-field">Commander <input id="commander" spellcheck="false" placeholder="Optional with Copy for Moxfield"></label>
-        <label class="deck-field">Partner <input id="partner" spellcheck="false" placeholder="Or Background (optional)"></label>
-        <label class="deck-field">Deck name <input id="deck-name" spellcheck="false" placeholder="Optional"></label>
-        <div>
-          <button id="load-deck" class="primary" type="submit">Import and save</button>
-          <button id="cancel-edit" type="button" hidden>Cancel edit</button>
-          <button id="close-import" type="button">Close</button>
-        </div>
-        <p id="import-status" role="status"></p>
-      </div>
-    </form>
 
     <!-- Not a form, so pressing Enter can't tutor a card by accident. -->
     <div id="search-panel" class="panel" hidden>
@@ -1031,33 +1150,6 @@
       <div id="look-cards"></div>
     </div>
 
-    <!-- For building the stack when there are responses. Filled in by stack.js. -->
-    <div id="stack-panel" class="panel" hidden>
-      <div class="panel-side">
-        <strong>Whose is it?</strong>
-        <div id="stack-players"></div>
-        <strong id="stack-card"></strong>
-        <div>Add as <span id="stack-add"></span></div>
-        <p>Search on the right for any other card.</p>
-      </div>
-      <div id="stack-middle">
-        <div id="stack-tabs">
-          <button id="stack-common" type="button">Common triggers</button>
-          <button id="stack-repeat" type="button">Triggers already on the stack</button>
-        </div>
-        <div id="stack-quick"></div>
-      </div>
-      <div id="stack-order" class="panel-side">
-        <div>
-          <button id="resolve-top" class="primary" type="button">Resolve top</button>
-          <button id="resolve-all" type="button">Resolve all</button>
-          <button id="clear-stack" type="button">Clear all</button>
-          <button id="close-stack" type="button">Close</button>
-        </div>
-        <div id="stack-items"></div>
-      </div>
-    </div>
-
     <!-- Every card in each pile. Filled in by piles.js. -->
     <div id="piles-panel" class="panel" hidden>
       <div class="panel-side">
@@ -1081,74 +1173,123 @@
       </div>
     </div>
 
-    <div id="shortcuts-panel" class="panel" hidden>
-      <div class="panel-side">
-        <strong>Keys (click a card first)</strong>
-        <dl class="shortcuts">
-          <dt>A</dt><dd>Use its ability, also from your hand</dd>
-          <dt>T</dt><dd>Its menu: abilities, tokens, copies, triggers</dd>
-          <dt>Q</dt><dd>Counters</dd>
-          <dt>Hold H</dt><dd>Put the ability on the stack</dd>
-          <dt>Arrow keys</dt><dd>Next phase, or back</dd>
-          <dt>Ctrl + Z</dt><dd>Undo the last action</dd>
-        </dl>
-        <p>T and Q work in the playmat window. The others work in both.</p>
+    <!-- What matters on each player's board. Filled in by world.js. -->
+    <div id="table-panel" class="panel" hidden>
+      <div id="table-top">
+        <strong id="table-title"></strong>
+        <input id="table-search" autocomplete="off" spellcheck="false" aria-label="Search for any card" placeholder="Search for any card">
+        <div id="table-choices"></div>
+        <button id="close-table" type="button">Close</button>
       </div>
-      <div class="panel-side">
-        <strong>Mouse</strong>
-        <dl class="shortcuts">
-          <dt>Double-click</dt><dd>Tap or untap</dd>
-          <dt>Ctrl + double-click</dt><dd>Turn over a double-faced card</dd>
-          <dt>Ctrl + drag</dt><dd>Move a card without playing it</dd>
-          <dt>Ctrl + drag the library</dt><dd>Reveal its top card</dd>
-          <dt>Scroll over the library</dt><dd>How many cards to draw</dd>
-          <dt>Click a mana symbol</dt><dd>Spend 1</dd>
-          <dt>Click the turn</dt><dd>Next phase</dd>
-        </dl>
-      </div>
-      <div>
-        <button id="close-shortcuts" type="button">Close</button>
-      </div>
+      <p id="table-status" role="status"></p>
+      <div id="table-players"></div>
     </div>
 
-    <div id="world-panel" class="panel" hidden>
-      <div class="panel-side">
-        <p>Add other players' cards that affect your board, like Yavimaya. Opponents see each one announced.</p>
-        <input id="world-text" autocomplete="off" spellcheck="false" aria-label="Card name" placeholder="Type part of a card name">
-        <select id="world-results" size="5" aria-label="Matching cards"></select>
-        <div>
-          <button id="add-world" class="primary" type="button">Add</button>
-          <button id="close-world" type="button">Close</button>
+    <!-- Everything that's set once, and the decks. The buttons on the left change the page. -->
+    <div id="settings-panel" class="panel" hidden>
+      <nav>
+        <button id="open-general" data-icon="gear" type="button">General</button>
+        <button id="open-colors" data-icon="sliders" type="button">Look</button>
+        <button id="open-import" data-icon="cards" type="button">Decks</button>
+        <button id="open-shortcuts" data-icon="grid" type="button">Shortcuts</button>
+        <button id="close-settings" type="button">Close</button>
+      </nav>
+      <div id="general-panel" class="settings-page" hidden>
+        <div class="panel-side">
+          <strong>Playmat</strong>
+          <label class="option">
+            <span>Bling<small>Extras a real table wouldn't have, like Crystal's elements</small></span>
+            <input id="use-bling" type="checkbox">
+          </label>
+          <strong>Players on the stack, by seat</strong>
+          <div id="player-names"></div>
         </div>
-        <p id="world-status" role="status"></p>
+        <div class="panel-side">
+          <strong>Hand</strong>
+          <label class="option">
+            <span>Keep hand straight<small>Lines your cards up by itself</small></span>
+            <input id="tidy-hand" type="checkbox">
+          </label>
+          <label class="option">
+            <span>Separate lands<small>Stacks lands by name, apart from the rest</small></span>
+            <input id="separate-lands" type="checkbox">
+          </label>
+        </div>
       </div>
-      <div class="panel-side">
-        <label for="world-current">Affecting your board</label>
-        <select id="world-current" size="5"></select>
-        <div><button id="remove-world" type="button">Remove</button></div>
-      </div>
-    </div>
 
-    <div id="colors-panel" class="panel" hidden>
-      <div class="panel-side">
-        <label>Playmat colour <input id="playmat-color" type="color"></label>
-        <label>Playmat picture <input id="playmat-picture" type="file" accept="image/*"></label>
-        <div>
-          <button id="remove-playmat-picture" type="button">Remove playmat picture</button>
-          <button id="reset-layout" type="button">Reset zone layout</button>
+      <div id="colors-panel" class="settings-page" hidden>
+        <div class="panel-side">
+          <label>Playmat colour <input id="playmat-color" type="color"></label>
+          <label>Playmat picture <input id="playmat-picture" type="file" accept="image/*"></label>
+          <div>
+            <button id="remove-playmat-picture" type="button">Remove playmat picture</button>
+            <button id="reset-layout" type="button">Reset zone layout</button>
+          </div>
+          <p>Pictures are cropped to fit, and cover the colour.</p>
+          <div>
+            <button id="save-look" class="primary" type="button">Save to deck</button>
+          </div>
         </div>
-        <p>Pictures are cropped to fit, and cover the colour.</p>
-        <div>
-          <button id="save-look" class="primary" type="button">Save to deck</button>
-          <button id="close-colors" type="button">Close</button>
+        <div class="panel-side">
+          <label>Sleeve colour <input id="sleeve-color" type="color"></label>
+          <label>Sleeve picture <input id="sleeve-picture" type="file" accept="image/*"></label>
+          <div><button id="remove-sleeve-picture" type="button">Remove sleeve picture</button></div>
+          <label><input id="use-card-back" type="checkbox"> Use the Magic card back instead of a sleeve</label>
+          <p id="colors-status" role="status"></p>
         </div>
       </div>
-      <div class="panel-side">
-        <label>Sleeve colour <input id="sleeve-color" type="color"></label>
-        <label>Sleeve picture <input id="sleeve-picture" type="file" accept="image/*"></label>
-        <div><button id="remove-sleeve-picture" type="button">Remove sleeve picture</button></div>
-        <label><input id="use-card-back" type="checkbox"> Use the Magic card back instead of a sleeve</label>
-        <p id="colors-status" role="status"></p>
+
+      <form id="import-panel" class="settings-page" autocomplete="off" hidden>
+        <div class="panel-side">
+          <label for="saved-decks">Saved decks</label>
+          <select id="saved-decks" size="5"></select>
+          <div>
+            <button id="open-deck" type="button">Load</button>
+            <button id="edit-deck" type="button">Edit</button>
+            <button id="delete-deck" type="button">Delete</button>
+          </div>
+        </div>
+        <textarea id="decklist" spellcheck="false" aria-label="Decklist" placeholder="Paste your Moxfield decklist here"></textarea>
+        <div class="panel-side">
+          <strong id="edit-title" hidden></strong>
+          <p id="edit-tip" hidden>Change anything here, or paste a new list over the old one. Click a line to see its card.</p>
+          <p>Tip: in Moxfield's export menu, choose <strong>Copy for Moxfield</strong>. It's the only option that keeps your exact printings.</p>
+          <label class="deck-field">Commander <input id="commander" spellcheck="false" placeholder="Optional with Copy for Moxfield"></label>
+          <label class="deck-field">Partner <input id="partner" spellcheck="false" placeholder="Or Background (optional)"></label>
+          <label class="deck-field">Deck name <input id="deck-name" spellcheck="false" placeholder="Optional"></label>
+          <div>
+            <button id="load-deck" class="primary" type="submit">Import and save</button>
+            <button id="cancel-edit" type="button" hidden>Cancel edit</button>
+          </div>
+          <p id="import-status" role="status"></p>
+        </div>
+      </form>
+
+      <div id="shortcuts-panel" class="settings-page" hidden>
+        <div class="panel-side">
+          <strong>Keys (click a card first)</strong>
+          <dl class="shortcuts">
+            <dt>A</dt><dd>Use its ability, also from your hand</dd>
+            <dt>T</dt><dd>Its menu: abilities, tokens, copies, triggers</dd>
+            <dt>Q</dt><dd>Counters</dd>
+            <dt>Hold H</dt><dd>Put the ability on the stack</dd>
+            <dt>Arrow keys</dt><dd>Next phase or player, or back</dd>
+            <dt>Ctrl + Z</dt><dd>Undo the last action</dd>
+          </dl>
+          <p>T and Q work in the playmat window. The others work in both.</p>
+        </div>
+        <div class="panel-side">
+          <strong>Mouse</strong>
+          <dl class="shortcuts">
+            <dt>Double-click</dt><dd>Tap or untap</dd>
+            <dt>Ctrl + double-click</dt><dd>Turn over a double-faced card</dd>
+            <dt>Ctrl + drag</dt><dd>Move a card without playing it</dd>
+            <dt>Ctrl + drag the library</dt><dd>Reveal its top card</dd>
+            <dt>Scroll over the library</dt><dd>How many cards to draw</dd>
+            <dt>Click a mana symbol</dt><dd>Spend 1</dd>
+            <dt>Click the turn</dt><dd>Next phase or player</dd>
+          </dl>
+        </div>
       </div>
     </div>
   </template>
@@ -1158,7 +1299,7 @@
     [
       'deck', 'symbols', 'mana', 'count', 'abilities', 'hand', 'look', 'floating', 'cast',
       'effects', 'extras', 'untap', 'targets', 'given', 'lands', 'pings', 'enter', 'owed', 'tokens', 'counter-symbols', 'counters', 'attach',
-      'soulbond', 'exiled', 'triggers', 'events', 'copies', 'textbox', 'sagas', 'zones', 'mill', 'stack', 'loop', 'boxes', 'inspect', 'world', 'turns',
+      'soulbond', 'exiled', 'triggers', 'events', 'theirs', 'copies', 'textbox', 'sagas', 'zones', 'mill', 'stack', 'loop', 'boxes', 'inspect', 'world', 'turns',
       'log', 'piles', 'undo', 'app', 'straighten',
     ].forEach((name) => document.write(`<script src="${name}.js?${Date.now()}"><\/script>`));
   </script>

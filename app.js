@@ -155,7 +155,7 @@ const DEFAULT_SPOTS = {
   graveyard: { x: 1134, y: 506 },
 };
 const spots = { ...DEFAULT_SPOTS };
-const handOptions = { tidy: true, separateLands: false, ...readSaved(HAND_OPTIONS_KEY) };
+const handOptions = { tidy: true, separateLands: false, bling: true, ...readSaved(HAND_OPTIONS_KEY) };
 let hasPartner = false; // whether the command zone needs room for a second card
 
 // How far cards stick out of a zone, at each side and the top.
@@ -417,7 +417,6 @@ function setUpManaTools(find) {
     );
     find('mana-tools').append(column);
   }
-  find('clear-mana').addEventListener('click', clearMana);
   changeMana({}); // fills in the numbers
 }
 
@@ -431,9 +430,10 @@ function closePrompt(card = promptCard) {
 
 // Asks about a card that was just tapped, next to it on the playmat. Each choice
 // is { label, run }, with isMana to show it as large mana symbols. run gets the typed amount, which starts as startAmount.
-// Without one, it doesn't ask for an amount. Cancel undoes the tap that asked.
+// Without one, it doesn't ask for an amount. Cancel undoes the tap that asked, and hasCancel
+// is false when one of the choices already does that.
 // Questions about a hand card are private, so they show in the hand window.
-function showPrompt(card, question, choices, startAmount = null) {
+function showPrompt(card, question, choices, startAmount = null, hasCancel = true) {
   const title = document.createElement('p');
   showWithSymbols(title, question);
   const amount = document.createElement('input');
@@ -467,6 +467,7 @@ function showPrompt(card, question, choices, startAmount = null) {
       render(card);
     })
   );
+  if (!hasCancel) box.lastChild.remove();
 
   const { x, y } = card;
   promptCard = card;
@@ -645,7 +646,7 @@ async function searchWith(card, abilityText = '', x = undefined, sacrificed = nu
       [{ label: 'Search', run: (value) => searchWith(card, abilityText, x, value) }], last?.data.manaValue ?? 1);
     return;
   }
-  // Another open panel, like World effects, would cover the search.
+  // Another open panel, like the table, would cover the search.
   handWindow.document.querySelectorAll('.panel').forEach((panel) => { panel.hidden = true; });
   abilitySearch = { card, text: abilityText, ...(x === undefined ? {} : { x }), sacrificed };
   openSearchPanel();
@@ -916,9 +917,9 @@ function updateSetup() {
   updateContinue(); // see undo.js
   document.getElementById('setup-text').textContent = library.length
     ? 'Drag the zones where you want them. They lock when the game starts.'
-    : 'Import a deck in the hand window: click More, then Decks. You can drag the zones where you want them.';
+    : 'Import a deck in the hand window: click Settings, then Decks. You can drag the zones where you want them.';
   if (!handWindow) return;
-  for (const id of ['open-stack', 'straighten-board', 'hand-down', 'shuffle', 'open-search', 'open-piles', 'open-world', 'undo']) {
+  for (const id of ['open-stack', 'straighten-board', 'hand-down', 'shuffle', 'open-search', 'open-piles', 'undo']) {
     handWindow.document.getElementById(id).disabled = !gameStarted || Boolean(mulligan);
   }
 }
@@ -1674,6 +1675,7 @@ function setUpGame(deck) {
   stopPicking();
   inspect(null);
   resolvingAll = false;
+  isAddingToStack = false;
   setStack([]);
   [...reminders.values()].forEach(({ note }) => note.click()); // closes them
   cards.forEach(removeCard);
@@ -2173,9 +2175,7 @@ function setUpColors(find) {
     showValues();
     find('reset-layout').disabled = gameStarted; // zones are locked during a game
     showStatus(currentDeck ? `Changes are saved with ${currentDeck}.` : '');
-    find('colors-panel').hidden = false;
   });
-  find('close-colors').addEventListener('click', () => { find('colors-panel').hidden = true; });
 }
 
 // Closes the button menus after a choice, or a click anywhere else.
@@ -2192,9 +2192,36 @@ function setUpMenus(doc) {
   });
 }
 
+// The buttons that open each page also fill it in, where they're set up.
+function setUpSettings(find) {
+  const pages = ['general', 'colors', 'import', 'shortcuts'];
+  for (const page of pages) {
+    find(`open-${page}`).addEventListener('click', () => {
+      for (const other of pages) {
+        find(`${other}-panel`).hidden = other !== page;
+        find(`open-${other}`).classList.toggle('active', other === page);
+      }
+    });
+  }
+  find('open-settings').addEventListener('click', () => {
+    find('open-general').click();
+    find('settings-panel').hidden = false;
+  });
+  find('close-settings').addEventListener('click', () => { find('settings-panel').hidden = true; });
+
+  const blingBox = find('use-bling');
+  blingBox.checked = handOptions.bling;
+  blingBox.addEventListener('change', () => {
+    handOptions.bling = blingBox.checked;
+    store(HAND_OPTIONS_KEY, handOptions);
+    startStreaks(); // or stops them, see pings.js
+  });
+}
+
 function setUpHandTools(doc) {
   const find = (id) => doc.getElementById(id);
   setUpMenus(doc);
+  setUpSettings(find);
   const tidyBox = find('tidy-hand');
   const landsBox = find('separate-lands');
   tidyBox.checked = handOptions.tidy;
@@ -2225,15 +2252,15 @@ function setUpHandTools(doc) {
   setUpStack(find);
   setUpInspect(find);
   setUpColors(find);
-  setUpWorldEffects(find);
+  setUpTable(find);
   setUpPiles(find);
   setUpLog(find);
   setUpLoop(find);
   find('undo').addEventListener('click', undo);
   setUpManaTools(find);
   find('previous-phase').addEventListener('click', previousPhase);
-  find('next-turn').addEventListener('click', nextTurn);
-  find('next-phase').addEventListener('click', nextPhase);
+  find('next-turn').addEventListener('click', () => (turnOwner ? nextTurn() : passTurn()));
+  find('next-phase').addEventListener('click', () => (turnOwner ? passTurn() : nextPhase()));
 
   const panel = find('import-panel');
   const loadButton = find('load-deck');
@@ -2323,7 +2350,6 @@ function setUpHandTools(doc) {
   find('open-import').addEventListener('click', () => {
     showStatus('');
     if (!editing) showSavedDecks();
-    panel.hidden = false;
   });
 
   find('open-deck').addEventListener('click', async () => {
@@ -2353,8 +2379,7 @@ function setUpHandTools(doc) {
     showStatus(`Deleted ${name}.`);
   });
 
-  find('close-import').addEventListener('click', () => {
-    panel.hidden = true;
+  find('close-settings').addEventListener('click', () => {
     if (editing) setEditing(null);
   });
 
