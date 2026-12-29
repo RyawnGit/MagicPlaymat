@@ -288,7 +288,14 @@ body {
   filter: drop-shadow(0 0 1px #ffd24a) drop-shadow(0 0 3px #ffc61a);
 }
 
-/* How many there are goes beside the oval, outlined so it stands out on any art. */
+/* A counter's own symbol, instead of its name. */
+.counters .counter-symbol {
+  width: 38px;
+  height: 38px;
+  filter: drop-shadow(0 0 1px #000);
+}
+
+/* How many there are goes beside the symbol or oval, outlined so it stands out on any art. */
 .counters div {
   display: flex;
   gap: 3px;

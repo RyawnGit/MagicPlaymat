@@ -37,6 +37,14 @@ let counterCard = null; // the card the menu is open for
 
 // ---------- Changing counters ----------
 
+// For counters without a symbol, see counter-symbols.js.
+function counterOval(name) {
+  const oval = document.createElement('span');
+  oval.className = 'counter-name';
+  oval.textContent = name;
+  return oval;
+}
+
 // Shows a card's counters on the playmat.
 function showCounters(card) {
   updateBonuses(); // the size showing includes counters
@@ -46,10 +54,7 @@ function showCounters(card) {
   const shown = Object.entries(card.counters).filter(([name]) => name !== 'loyalty' || !isPlaneswalker(card));
   box.replaceChildren(...shown.map(([name, count]) => {
     const counter = document.createElement('div');
-    const oval = document.createElement('span');
-    oval.className = 'counter-name';
-    oval.textContent = name;
-    counter.append(oval);
+    counter.append(counterSymbol(name) ?? counterOval(name));
     if (count > 1) counter.append(`\u00d7${count}`);
     return counter;
   }));
