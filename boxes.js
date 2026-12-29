@@ -1,6 +1,6 @@
 // Keeps the pop-up boxes on the playmat from covering each other. Questions and notes line
 // up under the stack while there is one, or go by their card.
-// Uses elements from app.js, counters.js, owed.js, soulbond.js, stack.js, tokens.js and untap.js.
+// Uses elements from app.js, counters.js, loop.js, owed.js, soulbond.js, stack.js, tokens.js and untap.js.
 
 const BOX_GAP = 6;
 const homes = new WeakMap(); // box -> where it goes if nothing is in the way, as { left, top } or { left, bottom }
@@ -11,10 +11,11 @@ const fixedBoxes = [stackBox, owedBox, pairingBox, pickingBox, tokenMenu, counte
 const promptOnPlaymat = document.getElementById('prompt');
 const announcementBox = document.getElementById('announcement');
 homes.set(announcementBox, { left: 390, top: 60 });
+homes.set(loopBox, { left: 330, top: 10 });
 
 // Runs whenever a box opens, closes or changes size.
 const boxWatcher = new ResizeObserver(() => arrangeBoxes());
-[...fixedBoxes, promptOnPlaymat, announcementBox, stackText].forEach((box) => boxWatcher.observe(box));
+[...fixedBoxes, promptOnPlaymat, announcementBox, stackText, loopBox].forEach((box) => boxWatcher.observe(box));
 
 // Some boxes move to the hand window, where they aren't in the way.
 function isShown(box) {
@@ -54,10 +55,10 @@ function arrangeBoxes() {
   const stackRect = isShown(stackBox) && rectOf(stackBox);
   const underStack = stackRect && { left: stackRect.left, top: stackRect.top + stackRect.height + BOX_GAP };
   const notes = [...reminders.values()].map(({ note }) => note);
-  for (const box of [promptOnPlaymat, ...notes, stackText, announcementBox]) {
+  for (const box of [promptOnPlaymat, loopBox, ...notes, stackText, announcementBox]) {
     if (!isShown(box)) continue;
     const { width, height } = rectOf(box);
-    const home = (box !== announcementBox && underStack) || homes.get(box) || { left: 0, top: 0 };
+    const home = (![announcementBox, loopBox].includes(box) && underStack) || homes.get(box) || { left: 0, top: 0 };
     const spot = findClearPlace({ left: home.left, top: home.top ?? home.bottom - height, width, height }, taken);
     Object.assign(box.style, { left: `${spot.left}px`, top: `${spot.top}px`, bottom: 'auto' });
     taken.push(spot);

@@ -71,6 +71,7 @@ function captureGame() {
     furthestPhase,
     attackedAlready: [...attackedAlready],
     quietNames: [...quietNames],
+    loop, // not saved, see loop.js
   };
 }
 
@@ -229,6 +230,7 @@ function restoreGame(state) {
   changeMana({}); // shows the numbers
   setFloating(state.floating.map((entry) => ({ ...entry, mana: { ...entry.mana } })));
   setStack([...state.stack]);
+  setLoop(state.loop ?? null);
   updateLabels();
 }
 
@@ -269,6 +271,7 @@ function packGame(state) {
   const packCard = (fields) => pack({ ...fields, tapEffects: undefined });
 
   const { cards: inGame, ...rest } = state;
+  delete rest.loop;
   const packed = pack(rest);
   packed.cards = inGame.map(({ fields, timesCast }) => ({ fields: packCard(fields), timesCast }));
   const left = [];

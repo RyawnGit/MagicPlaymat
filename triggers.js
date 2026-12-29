@@ -151,6 +151,8 @@ let lastBatch = 0; // numbers each group of triggers that happened at the same t
 
 // Everything that triggers from the same event is queued before any of it starts.
 function queueTrigger(card, text, run, again = null) {
+  if (isRepeating) return; // see loop.js
+  noteLoopStep(card, 'Trigger', text);
   together.push({ card, text, run, again });
   if (together.length === 1) Promise.resolve().then(() => placeTriggers());
 }

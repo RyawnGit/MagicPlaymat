@@ -68,6 +68,7 @@ function castCard(card, isCommander, from = 'hand', fromWay = null) {
       cardsEntered([card]);
     };
     payCost(card, { text: '', spell, manaCost, notCast }, (takeMana, ability, isShort) => {
+      noteLoopStep(card, 'Cast', isInstantOrSorcery(spell.data.faces[0]) ? spell.data.faces[0].text : ''); // see loop.js
       const paid = takeMana();
       card.castFrom = isCommander ? 'command' : from;
       card.extraCosts = countExtras(extras);

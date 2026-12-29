@@ -5,8 +5,8 @@ const PLAYMAT_WIDTH = 1280;
 const PLAYMAT_HEIGHT = 720;
 const CARD_WIDTH = 126;
 const CARD_HEIGHT = 176;
-const CARDS_PER_EDGE = 17; // library cards for each edge shown
-const MAX_THICKNESS = 6; // in pixels, so it stays inside the zone's stitching
+const CARDS_PER_EDGE = 14; // library cards for each edge shown
+const MAX_THICKNESS = 8; // in pixels
 const HAND_TOP = 78; // leaves room for the hand window's mana tracker and buttons
 const HAND_GAP = 8;
 const LAND_NAME_STEP = 22; // how much of each stacked land shows: its name
@@ -294,6 +294,7 @@ function createButton(label, onClick) {
 }
 
 function changeMana(mana, times = 1) {
+  noteLoopMana(mana, times); // see loop.js
   for (const [color, amount] of Object.entries(mana)) {
     pool[color] = Math.max(0, pool[color] + amount * times);
   }
@@ -1178,6 +1179,7 @@ function addElement(card, zone) {
     else if (canSelect(card)) selectCard(card === selected ? null : card);
     endDrag(card);
     const placeNow = cards.includes(card) ? describePlace(card) : null;
+    if (placeNow !== placeBefore) noteLoopMove(card, placeBefore, placeNow); // see loop.js
     if (placeNow && placeNow !== placeBefore) logEvent(`Moved ${card.name}: ${placeBefore} \u2192 ${placeNow}`);
     if (fromPile && placeNow === 'hand') announce(`${card.name} put into hand from ${placeBefore === 'exile' ? 'exile' : 'the graveyard'}`);
     if (isNew && card.zone === 'hand') announce("Another player's card went to the hand"); // its name stays hidden
@@ -1577,6 +1579,7 @@ function setUpGame(deck) {
   gameDeck = deck;
   clearUndo(); // see undo.js
   clearLog(); // see log.js
+  setLoop(null);
   hidePiles();
   closeSearch();
   closeLook();
@@ -2137,6 +2140,7 @@ function setUpHandTools(doc) {
   setUpWorldEffects(find);
   setUpPiles(find);
   setUpLog(find);
+  setUpLoop(find);
   find('undo').addEventListener('click', undo);
   setUpManaTools(find);
   find('previous-phase').addEventListener('click', previousPhase);

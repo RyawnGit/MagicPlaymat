@@ -384,6 +384,7 @@ function activateAbility(card, startedAbility) {
   }
   payCost(card, fullAbility, (pay, ability) => {
     const finish = (mana, { restriction } = {}) => {
+      noteLoopStep(card, 'Ability', ability.text); // see loop.js
       if (ability.fromHand) useFromHand(card, ability);
       const paid = pay();
       if (restriction) floatMana(card, mana, restriction);

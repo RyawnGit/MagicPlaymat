@@ -108,6 +108,7 @@ function startTurnEffect(source, text) {
 function cardTapped(card) {
   card.tapEffects = [];
   logEvent(`Tapped ${card.name}`); // see log.js
+  noteLoopStep(card, 'Tap'); // see loop.js
   if (!isOnBattlefield(card)) return;
   for (const line of isQuiet(card) ? [] : linesOf(card)) {
     const match = line.match(/^whenever (.+?) becomes tapped, (until end of turn, if .+)$/i);
@@ -123,6 +124,7 @@ function cardTapped(card) {
 
 // Cancel takes back the tap, so what it started doesn't count.
 function tapUndone(card) {
+  forgetLoopTap(card); // see loop.js
   for (const tap of card.tapEffects || []) {
     tap.isCancelled = true;
     if (tap.effect) tap.effect.isCancelled = true;

@@ -49,6 +49,7 @@ function spendFloating(entries, cost) {
       const amount = Math.min(left[color], mana[color] || 0);
       if (!amount) continue;
       mana[color] -= amount;
+      noteLoopMana({ [color]: amount }, -1); // see loop.js
       left[color] -= amount;
     }
   }
@@ -63,6 +64,7 @@ function isSameFloating(a, b) {
 }
 
 function floatMana(card, mana, restriction) {
+  noteLoopMana(mana, 1); // see loop.js
   const added = { card, restriction, mana: {}, x: card.x, y: card.y };
   const entry = floating.find((other) => isSameFloating(other, added));
   if (entry) entry.mana = combineMana(entry.mana, mana);

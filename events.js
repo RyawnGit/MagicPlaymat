@@ -166,7 +166,7 @@ function isDoublingCause({ kind, card }, why, source) {
 // Queues a trigger, and again for each card like Yarok. from is the card shown for it. again
 // is how to do it after a refresh, see undo.js.
 function queueTriggered(watcher, from, text, run, cause, again = null) {
-  if (isQuiet(from)) return; // see triggers.js
+  if (isQuiet(from) || isRepeating) return; // see triggers.js and loop.js
   logTrigger(from, text, cause); // see log.js
   queueTrigger(from, text, run, again);
   for (const source of findDoublers(watcher, cause)) {

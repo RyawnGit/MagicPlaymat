@@ -328,7 +328,7 @@
 <body>
   <main id="playmat">
     <!-- The last digits go up by 1 with every push to GitHub: v0.00011, v0.00012. -->
-    <span id="version">v0.00019</span>
+    <span id="version">v0.00020</span>
     <div id="command-zone" class="zone"><span class="zone-label">Command zone</span></div>
     <div id="exile" class="zone"><span class="zone-label">Exile <span id="exile-count">0</span></span></div>
     <div id="graveyard" class="zone"><span class="zone-label">Graveyard <span id="graveyard-count">0</span></span></div>
@@ -345,6 +345,8 @@
     <!-- What's waiting to resolve. Filled in by stack.js, and can be dragged. -->
     <div id="stack" hidden></div>
     <div id="stack-text" hidden></div>
+    <!-- A loop being shown to opponents. Filled in by loop.js, and can be dragged. -->
+    <div id="loop" hidden></div>
     <!-- Tells opponents about other library actions, such as shuffling. -->
     <p id="announcement" role="status" hidden></p>
     <!-- app.js adds a counter for each kind of mana. -->
@@ -911,6 +913,7 @@
             <button id="open-import" data-icon="cards" type="button">Decks</button>
             <button id="open-colors" data-icon="sliders" type="button">Customise</button>
             <button id="open-world" data-icon="world" type="button">World effects</button>
+            <button id="start-loop" data-icon="turn" type="button">Start loop</button>
             <button id="open-log" data-icon="layers" type="button">What happened</button>
             <button id="open-shortcuts" data-icon="grid" type="button">Shortcuts</button>
             <button id="restart-game" data-icon="turn" type="button">Restart game</button>
@@ -1124,7 +1127,7 @@
     [
       'deck', 'symbols', 'mana', 'count', 'abilities', 'hand', 'look', 'floating', 'cast',
       'effects', 'extras', 'untap', 'enter', 'owed', 'tokens', 'counter-symbols', 'counters', 'attach',
-      'soulbond', 'exiled', 'triggers', 'events', 'copies', 'sagas', 'zones', 'mill', 'stack', 'boxes', 'inspect', 'world', 'turns',
+      'soulbond', 'exiled', 'triggers', 'events', 'copies', 'sagas', 'zones', 'mill', 'stack', 'loop', 'boxes', 'inspect', 'world', 'turns',
       'log', 'piles', 'undo', 'app', 'straighten',
     ].forEach((name) => document.write(`<script src="${name}.js?${Date.now()}"><\/script>`));
   </script>
