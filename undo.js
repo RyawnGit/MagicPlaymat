@@ -320,6 +320,15 @@ function saveGame() {
   } else if (isFirstProblem) announce("The browser is out of space, so this game won't be kept after a refresh", 6000);
 }
 
+// For when its deck gets a new name.
+function renameSavedGame(oldName, newName) {
+  const saved = readSaved(GAME_KEY);
+  if (saved?.deck !== oldName) return;
+  store(GAME_KEY, { ...saved, deck: newName });
+  savedText = '';
+  if (savedGame) savedGame = { ...savedGame, deck: newName };
+}
+
 // Shows the button before a game starts, if there's a game to go back to.
 function updateContinue() {
   const button = document.getElementById('continue-game');

@@ -382,13 +382,19 @@ function expand(entries) {
   return entries.flatMap(({ count, card }) => Array.from({ length: count }, () => card));
 }
 
-// Returns { commanders, library, skipped }, or throws an Error with a message to show.
-async function importDeck(text, typedCommander, typedPartner, onProgress) {
+// Reads a pasted list, or throws an Error with a message to show.
+function readDecklist(text) {
   const deck = parseDecklist(text);
   if (deck.unreadable.length) {
     throw new Error(`Can't read these lines: ${deck.unreadable.join(' | ')}`);
   }
   if (!deck.main.length) throw new Error('Paste a decklist first.');
+  return deck;
+}
+
+// Returns { commanders, library, skipped }, or throws an Error with a message to show.
+async function importDeck(text, typedCommander, typedPartner, onProgress) {
+  const deck = readDecklist(text);
   if (!deck.commander.length) {
     // "Copy for Moxfield" puts the commander first without marking it. It is also
     // the only export with set codes, which is how we recognise it here.
@@ -401,6 +407,11 @@ async function importDeck(text, typedCommander, typedPartner, onProgress) {
     if (typedPartner) pullCommander(deck, typedPartner);
   }
 
+  return finishDeck(deck, onProgress);
+}
+
+// Finds every card in a list that has its commanders.
+async function finishDeck(deck, onProgress) {
   const entries = [...deck.commander, ...deck.main];
   await lookUpCards(entries, onProgress);
   const missing = entries.filter((entry) => !entry.card).map((entry) => entry.name);
@@ -412,6 +423,80 @@ async function importDeck(text, typedCommander, typedPartner, onProgress) {
     skipped: deck.skipped,
   };
 }
+
+// ---------- Editing a saved deck ----------
+
+// The library as a list to edit. The commanders have their own boxes.
+function decklistText({ library }) {
+  const counts = new Map();
+  library.forEach(({ name }) => counts.set(name, (counts.get(name) ?? 0) + 1));
+  return [...counts].map(([name, count]) => `${count} ${name}`).join('\n');
+}
+
+// Cards without a set code keep the printings the deck already has, one line for each copy.
+// Any more copies are like the last one.
+function keepPrintings(entries, { commanders, library }) {
+  const copies = new Map();
+  for (const card of [...commanders, ...library]) {
+    const key = nameKey(card.name);
+    copies.set(key, [...(copies.get(key) ?? []), card]);
+  }
+  return entries.flatMap((entry) => {
+    const known = !entry.set && copies.get(nameKey(entry.name));
+    if (!known) return [entry];
+    return Array.from({ length: entry.count }, () => ({
+      ...entry, count: 1, card: known.length > 1 ? known.shift() : known[0],
+    }));
+  });
+}
+
+// Chooses the commanders of an edited list. The boxes start with the old ones, so if they
+// weren't changed, a new list that says who its commanders are is right instead.
+function chooseCommanders(deck, old, typed) {
+  const before = old.commanders.map((card) => nameKey(card.name));
+  const isChanged = typed.map(nameKey).join('|') !== before.join('|');
+  if (deck.commander.length) {
+    if (!isChanged) return;
+    deck.main.unshift(...deck.commander.splice(0));
+  }
+  const inList = (name) => deck.main.some((entry) => nameKey(entry.name) === nameKey(name));
+  // "Copy for Moxfield" is the only one with set codes, and has the commander first.
+  const isFullCopy = deck.main.every((entry) => entry.set && entry.number);
+  let names = isFullCopy && !isChanged ? typed.filter(inList) : typed;
+  if (!names.length && isFullCopy) names = [deck.main[0].name];
+  if (!names.length) throw new Error('Type a name in the Commander box.');
+  names.forEach((name) => pullCommander(deck, name));
+}
+
+// Like importDeck, for a deck that's already saved.
+async function editDeck(old, text, typedCommander, typedPartner, onProgress) {
+  const deck = readDecklist(text);
+  chooseCommanders(deck, old, [typedCommander, typedPartner].filter(Boolean));
+  deck.commander = keepPrintings(deck.commander, old);
+  deck.main = keepPrintings(deck.main, old);
+  return finishDeck(deck, onProgress);
+}
+
+// The card on the line the cursor is in, as { count, name, set, number }, or undefined.
+function entryAtCursor({ value, selectionStart }) {
+  const start = value.lastIndexOf('\n', selectionStart - 1) + 1;
+  return parseDecklist(value.slice(start).split('\n')[0]).main[0];
+}
+
+// What an edit changed, like "Added Sol Ring. Removed 2 Island."
+function describeChanges(old, deck) {
+  const counts = new Map();
+  const count = ({ commanders, library }, by) => [...commanders, ...library]
+    .forEach(({ name }) => counts.set(name, (counts.get(name) ?? 0) + by));
+  count(deck, 1);
+  count(old, -1);
+  const list = (sign) => [...counts].filter(([, amount]) => amount * sign > 0)
+    .map(([name, amount]) => (Math.abs(amount) > 1 ? `${Math.abs(amount)} ${name}` : name)).join(', ');
+  const [added, removed] = [list(1), list(-1)];
+  return [added && `Added ${added}.`, removed && `Removed ${removed}.`].filter(Boolean).join(' ');
+}
+
+// ---------- Saving ----------
 
 // Reads something saved in the browser, or returns null.
 function readSaved(key) {

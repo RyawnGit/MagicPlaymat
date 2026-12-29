@@ -328,7 +328,7 @@
 <body>
   <main id="playmat">
     <!-- The last digits go up by 1 with every push to GitHub: v0.00011, v0.00012. -->
-    <span id="version">v0.00022</span>
+    <span id="version">v0.00023</span>
     <div id="command-zone" class="zone"><span class="zone-label">Command zone</span><div id="commander-tax" title="Extra cost to cast your commander again" hidden></div></div>
     <div id="exile" class="zone"><span class="zone-label">Exile <span id="exile-count">0</span></span></div>
     <div id="graveyard" class="zone"><span class="zone-label">Graveyard <span id="graveyard-count">0</span></span></div>
@@ -690,6 +690,13 @@
         min-height: 60px;
       }
 
+      .deck-field {
+        display: grid;
+        grid-template-columns: 85px 1fr;
+        gap: 6px;
+        align-items: center;
+      }
+
       #decklist,
       #search-results {
         flex: 1;
@@ -948,18 +955,22 @@
         <label for="saved-decks">Saved decks</label>
         <select id="saved-decks" size="5"></select>
         <div>
-          <button id="open-deck" type="button">Load saved deck</button>
+          <button id="open-deck" type="button">Load</button>
+          <button id="edit-deck" type="button">Edit</button>
           <button id="delete-deck" type="button">Delete</button>
         </div>
       </div>
       <textarea id="decklist" spellcheck="false" aria-label="Decklist" placeholder="Paste your Moxfield decklist here"></textarea>
       <div class="panel-side">
+        <strong id="edit-title" hidden></strong>
+        <p id="edit-tip" hidden>Change anything here, or paste a new list over the old one. Click a line to see its card.</p>
         <p>Tip: in Moxfield's export menu, choose <strong>Copy for Moxfield</strong>. It's the only option that keeps your exact printings.</p>
-        <input id="commander" spellcheck="false" aria-label="Commander" placeholder="Commander (optional with Copy for Moxfield)">
-        <input id="partner" spellcheck="false" aria-label="Second commander" placeholder="Partner or Background (optional)">
-        <input id="deck-name" spellcheck="false" aria-label="Deck name" placeholder="Deck name (optional)">
+        <label class="deck-field">Commander <input id="commander" spellcheck="false" placeholder="Optional with Copy for Moxfield"></label>
+        <label class="deck-field">Partner <input id="partner" spellcheck="false" placeholder="Or Background (optional)"></label>
+        <label class="deck-field">Deck name <input id="deck-name" spellcheck="false" placeholder="Optional"></label>
         <div>
           <button id="load-deck" class="primary" type="submit">Import and save</button>
+          <button id="cancel-edit" type="button" hidden>Cancel edit</button>
           <button id="close-import" type="button">Close</button>
         </div>
         <p id="import-status" role="status"></p>

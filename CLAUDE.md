@@ -7,7 +7,7 @@ A Magic: The Gathering playmat, captured by OBS and sent to SpellTable as the ca
   Must work by opening index.html as a local file, with no server. Buttons and boxes share one look: `ui-style` in index.html (dark grey, one blue highlight).
 
 ## Layout
-- Two windows. Cards can be dragged between them. Each saved deck keeps its own look.
+- Two windows. Cards can be dragged between them. Each saved deck keeps its own look. Edit (Decks panel) changes a saved deck's name, commanders or list, keeping its printings, and a game being played goes on with the old list. Clicking a line of a decklist shows its card in the inspect area.
 - Playmat window (index.html): the playmat is exactly 1280x720. This is what OBS shows.
 - Hand window: opened by the playmat page. Private: its hand cards and import panel
   must never appear on the playmat. Also lists other players' effects, builds the stack (only when needed), and shows the last card clicked, or any card searched for, on its right. A searched card can be dragged out as another player's: marked Borrowed, and asking how it came.

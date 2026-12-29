@@ -26,6 +26,7 @@ const HAND_DOWN = { centerX: 640, y: 440, step: 40, maxWidth: 940 };
 // Two commanders in the command zone are fanned out. shift is how far each is from the middle,
 // side and top are how far the fan sticks out of the zone. The angle is in style.css.
 const COMMANDER_FAN = { shift: 20, side: 34, top: 7 };
+const LINE_DELAY_MS = 600; // before looking up a line of a decklist, as Scryfall allows 2 a second
 const FAN_SCROLL_MS = 200; // one turn of the wheel can send several events
 // Tutored cards land in a row under the search notice, starting in the middle.
 const TUTOR_Y = 400;
@@ -1600,6 +1601,27 @@ function deleteSavedDeck(name) {
   if (name === currentDeck) currentDeck = '';
 }
 
+// Saves an edited deck, moving its look and saved game if it has a new name. Returns false,
+// changing nothing, if the browser is out of space. A game being played goes on as it was.
+function replaceSavedDeck(oldName, deck) {
+  if (!saveDeck(deck)) return false;
+  if (deck.name !== oldName) {
+    const look = localStorage.getItem(LOOK_PREFIX + oldName);
+    localStorage.removeItem(LOOK_PREFIX + oldName); // first, as there may not be room for both
+    localStorage.removeItem(LOOK_PREFIX + deck.name);
+    if (look) storeText(LOOK_PREFIX + deck.name, look);
+    localStorage.removeItem(DECK_PREFIX + oldName);
+    if (readSaved(CURRENT_KEY) === oldName) store(CURRENT_KEY, deck.name);
+    if (currentDeck === oldName) currentDeck = deck.name;
+    renameSavedGame(oldName, deck.name); // see undo.js
+  }
+  if (deck.name === currentDeck) {
+    if (gameStarted) gameDeck = deck; // for Restart game
+    else useDeck(deck);
+  }
+  return true;
+}
+
 // Earlier versions saved one deck, its colours and its layout separately.
 function moveOldSave() {
   const deck = readSaved('playmat-deck');
@@ -2189,6 +2211,76 @@ function setUpHandTools(doc) {
   const showStatus = (message) => { find('import-status').textContent = message; };
 
   const deckList = find('saved-decks');
+  let editing = null; // the saved deck being edited
+
+  // Fills the boxes with a saved deck, or empties them with null.
+  function setEditing(deck) {
+    editing = deck;
+    panel.reset();
+    if (deck) {
+      find('decklist').value = decklistText(deck);
+      find('commander').value = deck.commanders[0]?.name ?? '';
+      find('partner').value = deck.commanders[1]?.name ?? '';
+      find('deck-name').value = deck.name;
+    }
+    find('edit-title').textContent = deck ? `Editing ${deck.name}` : '';
+    find('edit-title').hidden = !deck;
+    find('edit-tip').hidden = !deck;
+    find('cancel-edit').hidden = !deck;
+    loadButton.textContent = deck ? 'Save changes' : 'Import and save';
+    for (const id of ['saved-decks', 'open-deck', 'edit-deck', 'delete-deck']) find(id).disabled = Boolean(deck);
+    showSavedDecks();
+  }
+
+  // Shows the card on the line that was clicked, or moved to with the keyboard, in the inspect
+  // area. Ones that aren't in the deck yet are looked up, once the cursor stops.
+  const lookedUp = new Map(); // line -> card data
+  let lineTimer = 0;
+  let latestLine = '';
+  function inspectLine() {
+    clearTimeout(lineTimer);
+    const entry = entryAtCursor(find('decklist'));
+    latestLine = entry ? [entry.name, entry.set, entry.number].join('|') : '';
+    if (!entry) return;
+    const line = latestLine;
+    const inDeck = editing && !entry.set
+      && [...editing.commanders, ...editing.library].find((card) => nameKey(card.name) === nameKey(entry.name));
+    const known = inDeck || lookedUp.get(line);
+    if (known) {
+      inspectTutored(known); // see inspect.js
+      return;
+    }
+    lineTimer = setTimeout(async () => {
+      if (loadButton.disabled) return; // already loading a deck
+      await lookUpCards([entry], () => {}).catch(() => {}); // offline, or still being typed
+      if (!entry.card) return;
+      lookedUp.set(line, entry.card);
+      if (line === latestLine && !panel.hidden) inspectTutored(entry.card);
+    }, LINE_DELAY_MS);
+  }
+  for (const type of ['click', 'keyup']) find('decklist').addEventListener(type, inspectLine);
+
+  async function saveEdit() {
+    const old = editing;
+    const deck = await editDeck(old, find('decklist').value,
+      find('commander').value.trim(), find('partner').value.trim(), showStatus);
+    deck.name = find('deck-name').value.trim() || defaultDeckName(deck);
+    if (editing !== old) return; // closed while the cards were loading
+    if (deck.name !== old.name && loadSavedDeck(deck.name)
+      && !doc.defaultView.confirm(`Replace the other deck called ${deck.name}? This can't be undone.`)) {
+      showStatus('Choose another name.');
+      return;
+    }
+    if (!replaceSavedDeck(old.name, deck)) throw new Error("The browser is out of space, so nothing was changed.");
+    setEditing(null);
+    const total = deck.commanders.length + deck.library.length;
+    showStatus([
+      `Saved ${deck.name}: ${total} cards. Commander: ${defaultDeckName(deck)}.`,
+      describeChanges(old, deck),
+      deck.skipped && `Left out ${deck.skipped} sideboard, maybeboard or other extra cards.`,
+      gameStarted && deck.name === currentDeck && 'This game goes on with the old list. Restart game uses the new one.',
+    ].filter(Boolean).join(' '));
+  }
   function showSavedDecks() {
     deckList.replaceChildren(...savedDeckNames().map((name) => {
       const option = doc.createElement('option');
@@ -2201,7 +2293,7 @@ function setUpHandTools(doc) {
 
   find('open-import').addEventListener('click', () => {
     showStatus('');
-    showSavedDecks();
+    if (!editing) showSavedDecks();
     panel.hidden = false;
   });
 
@@ -2211,6 +2303,17 @@ function setUpHandTools(doc) {
     if (gameStarted && !doc.defaultView.confirm(`End this game and load ${name}?`)) return;
     showStatus(`Loading ${name}...`);
     if (await openSavedDeck(name)) showStatus(`Loaded ${name}.`);
+  });
+
+  find('edit-deck').addEventListener('click', () => {
+    const deck = loadSavedDeck(deckList.value);
+    if (!deck || loadButton.disabled) return;
+    showStatus('');
+    setEditing(deck);
+  });
+  find('cancel-edit').addEventListener('click', () => {
+    showStatus('');
+    setEditing(null);
   });
 
   find('delete-deck').addEventListener('click', () => {
@@ -2223,6 +2326,7 @@ function setUpHandTools(doc) {
 
   find('close-import').addEventListener('click', () => {
     panel.hidden = true;
+    if (editing) setEditing(null);
   });
 
   panel.addEventListener('submit', async (e) => {
@@ -2231,6 +2335,10 @@ function setUpHandTools(doc) {
     loadButton.disabled = true;
 
     try {
+      if (editing) {
+        await saveEdit();
+        return;
+      }
       const deck = await importDeck(
         find('decklist').value,
         find('commander').value.trim(),
