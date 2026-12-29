@@ -27,7 +27,7 @@ const HAND_DOWN = { centerX: 640, y: 440, step: 40, maxWidth: 940 };
 // side and top are how far the fan sticks out of the zone. The angle is in style.css.
 const COMMANDER_FAN = { shift: 20, side: 34, top: 7 };
 const LINE_DELAY_MS = 600; // before looking up a line of a decklist, as Scryfall allows 2 a second
-const FAN_SCROLL_MS = 200; // one turn of the wheel can send several events
+const FAN_SWAP_MS = 340; // how long two commanders take to swap. Other scrolling is ignored until then
 // Tutored cards land in a row under the search notice, starting in the middle.
 const TUTOR_Y = 400;
 const TUTOR_XS = [577, 711, 443, 845, 309, 979, 175];
@@ -257,10 +257,30 @@ playmat.addEventListener('wheel', (e) => {
   if (inZone.length < 2 || e.ctrlKey || !e.deltaY || inZone.some((card) => card.drag)) return;
   if (![pileElements.command, ...inZone.map((card) => card.elements.playmat)].some((el) => el.contains(e.target))) return;
   e.preventDefault(); // don't scroll the page
-  if (Date.now() - fanScrolledAt < FAN_SCROLL_MS) return;
+  if (Date.now() - fanScrolledAt < FAN_SWAP_MS) return;
   fanScrolledAt = Date.now();
   raise(inZone[0]);
+  animateSwap(...inZone);
 }, { passive: false });
+
+// Slides two fanned commanders apart and back together, like a shuffle. Only for show:
+// front is already in front, but the other one stays over it until they're apart.
+function animateSwap(front, behind) {
+  // The one nearer the middle of the playmat goes further, as there's no room at the edge.
+  const middle = spots.command.x < PLAYMAT_WIDTH / 2 ? 1 : -1;
+  for (const card of [front, behind]) {
+    const el = card.elements.playmat;
+    const direction = card.data.commandRaise > 0 ? -1 : 1; // left or right
+    const distance = direction === middle ? 66 : 14;
+    const options = { duration: FAN_SWAP_MS, easing: 'ease-in-out' };
+    const still = { translate: '0 0' };
+    el.animate([still, { translate: `${distance * direction}px -5px` }, still], options);
+    el.querySelector('.card-side').animate(
+      [{ rotate: '0deg' }, { rotate: `${-6 * direction}deg` }, { rotate: '0deg' }], options); // nearly straight
+  }
+  const onTop = { zIndex: front.z + 1 };
+  behind.elements.playmat.animate([onTop, onTop], { duration: FAN_SWAP_MS / 2 });
+}
 
 // Before the game starts, dragging a zone, or a card in it, moves the zone.
 let zoneDrag = null;
