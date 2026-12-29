@@ -542,6 +542,7 @@ body {
   top: 676px;
   left: 577px;
   transform-origin: 50% 900px; /* a point far below, so the fan curves gently */
+  transition: transform 0.15s;
   pointer-events: none;
 }
 

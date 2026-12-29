@@ -383,7 +383,7 @@ function triggerOnTap(card) {
 
 // ---------- The T menu ----------
 
-// Attacking without tapping, and triggers the app can't see, like opponents' actions.
+// Attacking without tapping, and turning triggers off.
 function eventButtons(card) {
   if (!isOnBattlefield(card) || !currentFace(card)) return [];
   const attack = /\bCreature\b/.test(printedTypeLine(card)) && attackTriggers(card).length
@@ -392,13 +392,7 @@ function eventButtons(card) {
       cancelUntaps = false;
       cardAttacked(card);
     })] : [];
-  const unseen = [...findTriggers(PHASE_TRIGGER), ...findTriggers(EVENT_TRIGGER)]
-    .filter((trigger) => trigger.watcher === card && !isNoticed(trigger));
-  return [...attack, ...unseen.map((trigger) => createButton(`It triggered: ${shorten(trigger.line, 70)}`, () => {
-    closeTokenMenu();
-    cancelUntaps = false;
-    startTrigger(trigger, trigger.match[2], card, true);
-  })), ...quietButtons(card)];
+  return [...attack, ...quietButtons(card)];
 }
 
 // Turns a card's triggers off, in case the app reads it wrongly.
@@ -410,6 +404,52 @@ function quietButtons(card) {
   })];
 }
 
+// ---------- The G key ----------
+
+// The rest of a list of what triggers it, like Trouble in Pairs' "draws their second card each turn, or".
+const MORE_CAUSES = /^(?:\w+s\b[^,]*, )*or [^,]+, /i;
+
+// For triggers the app can't see, like opponents' actions. Puts the card's trigger on the stack,
+// or asks which with more than one. The ones the app never notices are listed first.
+function triggerByHand(card) {
+  if (isQuiet(card)) {
+    announce(`${card.name}: its triggers are turned off, in its T menu`);
+    return;
+  }
+  const own = [...findTriggers(PHASE_TRIGGER), ...findTriggers(EVENT_TRIGGER)].filter(({ watcher }) => watcher === card);
+  const choices = [...own.filter((trigger) => !isNoticed(trigger)), ...own.filter(isNoticed)].map((trigger) => ({
+    label: shorten(trigger.line, 70),
+    run: () => {
+      cancelUntaps = false;
+      startTrigger(trigger, trigger.match[2].replace(MORE_CAUSES, ''), card, true);
+      if (!placeTriggers(null, true)) announce(`${card.name} can't trigger now`); // like once each turn
+    },
+  }));
+  cancelUntaps = false;
+  if (!choices.length) announce(`${card.name} has no triggers`);
+  else if (choices.length === 1) choices[0].run();
+  else showPrompt(card, `${card.name}: which triggered?`, choices);
+}
+
+// The card the mouse is over, or the selected one. Works in both windows.
+function triggerWithKey(e) {
+  if (e.key.toLowerCase() !== 'g' || e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
+  if (e.target.matches?.('input, select, textarea') || !gameStarted || mulligan) return;
+  e.preventDefault();
+  const under = playmat.querySelector('.card:hover');
+  const card = (under && cards.find(({ elements }) => elements.playmat === under)) ?? selected;
+  if (!card || !currentFace(card) || !(isOnBattlefield(card) || card.pile === 'command')) {
+    announce('Point at a card in play, then press G');
+    return;
+  }
+  closeTokenMenu();
+  closeCounterMenu();
+  triggerByHand(card);
+}
+
+window.addEventListener('keydown', triggerWithKey);
+
+// Whether the app sees it happen by itself.
 function isNoticed({ line, match }) {
   const head = match[1];
   if (DAMAGE_TRIGGER.test(joinLists(line)) || /^you attack a player$/i.test(head)) return true;

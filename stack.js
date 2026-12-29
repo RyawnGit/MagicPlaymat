@@ -417,18 +417,65 @@ function setUpStack(find) {
   showSeats();
 }
 
-// Each player's square, with a ring around whose turn it is. Clicking one opens the table.
+// Each player's square, with a ring around whose turn it is. Clicking one opens the table, and
+// dragging yours changes your seat.
 function showSeats() {
   if (!handWindow) return;
   handWindow.document.getElementById('seats').replaceChildren(...seatOrder().map((player, seat) => {
     const button = createButton(player ? String(seat + 1) : 'Me', () => openTable(player)); // see world.js
-    button.title = `${players[player]}: see the table`;
+    button.title = player ? `${players[player]}: see the table` : 'Drag it to your seat, or click it to see the table';
     button.style.setProperty('--player', PLAYER_COLORS[player]);
     button.classList.toggle('own', player === 0);
     button.classList.toggle('current', turn > 0 && player === turnOwner);
     button.classList.toggle('out', outPlayers.includes(player));
+    if (!player) letSeatDrag(button);
     return button;
   }));
+}
+
+// The seat your square is over after being dragged this far. step is from one square to the next.
+function seatAfter(distance, step) {
+  return clamp(mySeat + Math.round(distance / step), 0, players.length - 1);
+}
+
+// The squares in between move over as yours passes them.
+function letSeatDrag(button) {
+  let startX = null;
+  let hasMoved = false;
+  const squares = () => [...button.parentElement.children];
+  const stepBetween = ([first, second]) => second.offsetLeft - first.offsetLeft;
+
+  button.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    startX = e.clientX;
+    hasMoved = false;
+    button.setPointerCapture(e.pointerId);
+  });
+  button.addEventListener('pointermove', (e) => {
+    if (startX === null || (!hasMoved && Math.abs(e.clientX - startX) < CLICK_SLIP)) return;
+    hasMoved = true;
+    const all = squares();
+    const step = stepBetween(all);
+    const distance = clamp(e.clientX - startX, -mySeat * step, (all.length - 1 - mySeat) * step);
+    const seat = seatAfter(distance, step);
+    button.classList.add('dragging');
+    all.forEach((square, i) => {
+      const passed = i > mySeat && i <= seat ? -step : i < mySeat && i >= seat ? step : 0;
+      square.style.transform = `translateX(${square === button ? distance : passed}px)`;
+    });
+  });
+  button.addEventListener('pointerup', (e) => {
+    if (startX === null) return;
+    const distance = e.clientX - startX;
+    startX = null;
+    if (hasMoved) moveSeat(seatAfter(distance, stepBetween(squares()))); // draws the squares again
+  });
+  button.addEventListener('pointercancel', () => {
+    startX = null;
+    showSeats();
+  });
+  // Letting go after a drag also counts as a click, which would open the table.
+  button.addEventListener('click', (e) => { if (hasMoved) e.stopImmediatePropagation(); }, true);
 }
 
 function showStackButton() {

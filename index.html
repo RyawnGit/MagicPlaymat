@@ -347,7 +347,7 @@
 <body>
   <main id="playmat">
     <!-- The last digits go up by 1 with every push to GitHub: v0.00011, v0.00012. -->
-    <span id="version">v0.00026</span>
+    <span id="version">v0.00027</span>
     <div id="command-zone" class="zone"><span class="zone-label">Command zone</span><div id="commander-tax" title="Extra cost to cast your commander again" hidden></div></div>
     <div id="exile" class="zone"><span class="zone-label">Exile <span id="exile-count">0</span></span></div>
     <div id="graveyard" class="zone"><span class="zone-label">Graveyard <span id="graveyard-count">0</span></span></div>
@@ -774,6 +774,16 @@
         background: var(--player);
         color: var(--on-accent);
         font-weight: bold;
+      }
+
+      #hand-tools #seats .own {
+        cursor: grab;
+        touch-action: none;
+      }
+
+      #hand-tools #seats .own.dragging {
+        z-index: 1;
+        cursor: grabbing;
       }
 
       /* Whose turn it is. */
@@ -1270,7 +1280,8 @@
           <strong>Keys (click a card first)</strong>
           <dl class="shortcuts">
             <dt>A</dt><dd>Use its ability, also from your hand</dd>
-            <dt>T</dt><dd>Its menu: abilities, tokens, copies, triggers</dd>
+            <dt>G</dt><dd>It triggered: put it on the stack. Just point at the card</dd>
+            <dt>T</dt><dd>Its menu: abilities, tokens, copies</dd>
             <dt>Q</dt><dd>Counters</dd>
             <dt>Hold H</dt><dd>Put the ability on the stack</dd>
             <dt>Arrow keys</dt><dd>Next phase or player, or back</dd>

@@ -15,7 +15,9 @@ const HAND_OPTIONS_KEY = 'playmat-hand'; // the tick boxes for arranging the han
 const ZONE_HEIGHT = 196; // a card, the label under it, and the same small gap above and below the label
 const ZONE_TOP = 60; // keeps zones below the mana tracker
 const HAND_PEEK = { left: 360, right: 920, top: 645, bottom: 720 }; // where the hand's card backs show
-const HAND_FAN = { step: 2.5, maxSpread: 27 }; // degrees between cards, and across the whole fan
+// Degrees between cards, and across the whole fan. reach is from the middle of a card to the
+// point they turn around, which is in style.css.
+const HAND_FAN = { step: 2.5, maxSpread: 27, reach: 812 };
 const OPENING_HAND = 7;
 const DEAL_DELAY_MS = 150; // between cards, so the draw is visible
 const CLICK_SLIP = 4; // the mouse must move this far before a card is dragged
@@ -881,23 +883,54 @@ function highlightPile(pile) {
   }
 }
 
+let fanGap = 0; // where in the fan the last card dragged out was
+
+// How far each card back in the fan is turned from the next, in degrees.
+function fanStep(count) {
+  return Math.min(HAND_FAN.step, HAND_FAN.maxSpread / Math.max(1, count - 1));
+}
+
+// The back in the fan closest to a card held at x.
+function nearestBack(x, count) {
+  const fromMiddle = clamp((x + CARD_WIDTH / 2 - PLAYMAT_WIDTH / 2) / HAND_FAN.reach, -1, 1);
+  const angle = Math.asin(fromMiddle) * 180 / Math.PI;
+  return clamp(Math.round((count - 1) / 2 + angle / fanStep(count)), 0, count - 1);
+}
+
+// A hand card dragged over the playmat leaves the fan, and goes back if it's taken away again.
+// It still counts as in the hand until it's dropped.
+function updateFan(card, target) {
+  const isOut = card.zone === 'hand' && !card.drag.isNew && target.zone === 'playmat';
+  if (isOut === Boolean(card.drag.isOut)) return;
+  if (isOut) fanGap = nearestBack(target.x, handCards().length);
+  card.drag.isOut = isOut;
+  updateHandTracker();
+}
+
+// Keeps the same backs, so the rest slide together when one leaves.
+function showFan(count) {
+  const fan = document.getElementById('hand-backs');
+  while (fan.children.length > count) fan.children[Math.min(fanGap, fan.children.length - 1)].remove();
+  while (fan.children.length < count) {
+    const back = document.createElement('div');
+    back.className = 'back';
+    fan.insertBefore(back, fan.children[fanGap] ?? null);
+  }
+  // Every back turns around the same point, far below the playmat (see the CSS),
+  // which spreads them along a gentle curve.
+  [...fan.children].forEach((back, i) => {
+    back.style.transform = `rotate(${(i - (count - 1) / 2) * fanStep(count)}deg)`;
+  });
+}
+
 // Shows the hand's size: a card back peeking in for each card held. Cards put
 // face down on the playmat stop peeking in, and the count says so.
 function updateHandTracker() {
-  const held = cards.filter((card) => card.zone === 'hand').length;
+  const inHand = handCards().filter((card) => !card.drag?.isNew); // not another player's, from the inspect area
+  const held = inHand.length;
   const down = cards.filter((card) => card.handDown).length;
 
-  // Every back turns around the same point, far below the playmat (see the CSS),
-  // which spreads them along a gentle curve.
-  const step = Math.min(HAND_FAN.step, HAND_FAN.maxSpread / Math.max(1, held - 1));
-  document.getElementById('hand-backs').replaceChildren(
-    ...Array.from({ length: held }, (_, i) => {
-      const back = document.createElement('div');
-      back.className = 'back';
-      back.style.transform = `rotate(${(i - (held - 1) / 2) * step}deg)`;
-      return back;
-    })
-  );
+  showFan(inHand.filter((card) => !card.drag?.isOut).length);
 
   const count = document.getElementById('hand-count');
   if (mulligan?.phase === 'bottoming') {
@@ -1204,6 +1237,7 @@ function addElement(card, zone) {
     place(el, e.pageX - card.drag.offsetX, e.pageY - card.drag.offsetY, true);
     place(card.elements[otherZone], target.x, target.y, target.zone === otherZone);
     if (target.zone === 'playmat') followDrag(card, target.x, target.y);
+    updateFan(card, target);
     const pile = findPile(card, target);
     highlightPile(canDropOn(card, pile) ? pile : null);
   });
@@ -2464,6 +2498,7 @@ function openHand() {
   win.addEventListener('pagehide', handClosed);
   win.addEventListener('keydown', changePhaseWithKeys);
   win.addEventListener('keydown', activateWithKey);
+  win.addEventListener('keydown', triggerWithKey); // see events.js
   watchHoldKey(win); // see abilities.js
   watchActions(win); // see undo.js
   win.addEventListener('resize', () => {
