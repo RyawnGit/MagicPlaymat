@@ -35,5 +35,6 @@ A Magic: The Gathering playmat, captured by OBS and sent to SpellTable as the ca
   "Pick hand up" (the whole hand), "Finish" when looking at top cards (the playmat shows the look, and the hand goes face down first), plus "Attach" on Auras and Equipment (goes to the selected card, though dropping one on a creature attaches it too), and swapping Gilded Drake etc. (it peeks in upside down at the top), and exiling the card chosen for the Cauldron.
 - Library cards stay face down over the playmat. Scrolling the mouse wheel over the library sets how many cards dragging its top card to the hand draws. Holding Ctrl while dragging the top card onto it reveals the card there, and moving it again makes it enter. Tutored cards do until "Reveal", unless the card says they enter the battlefield.
 ## Working rules
+- Every push to GitHub adds 1 to the number in `#version` (index.html), in the same commit. It shows in the playmat's top right corner, so the user can tell which push is running.
 - Do only the stage the user asks for, with no later features. Keep usable code.
 - No subagents. No browser testing; the user tests manually. Keep replies short.

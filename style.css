@@ -75,6 +75,18 @@ body {
   cursor: pointer;
 }
 
+/* Which push this is. Fits in the gap above the turn display. */
+#version {
+  position: absolute;
+  top: 0;
+  right: 10px;
+  z-index: 999990; /* above every card */
+  color: #fff;
+  font: bold 10px/10px system-ui, sans-serif;
+  text-shadow: 0 0 2px #000, 0 0 2px #000; /* readable on light playmats */
+  pointer-events: none;
+}
+
 #any-color {
   padding: 0 8px;
   color: #fff;
