@@ -1063,6 +1063,7 @@ function flipCard(card) {
     showSide(card, 'hand');
   });
   showCounters(card); // loyalty shows differently on a planeswalker
+  showDraws(card); // see draws.js
   startLoyalty(card); // the other face might be a planeswalker
   if (card.zone === 'hand') tidyHand(); // the other face might be a land
 }
@@ -2293,8 +2294,8 @@ function setUpHandTools(doc) {
   find('undo').addEventListener('click', undo);
   setUpManaTools(find);
   find('previous-phase').addEventListener('click', previousPhase);
-  find('next-turn').addEventListener('click', () => (turnOwner ? nextTurn() : passTurn()));
-  find('next-phase').addEventListener('click', () => (turnOwner ? passTurn() : nextPhase()));
+  find('next-turn').addEventListener('click', passTurn);
+  find('next-phase').addEventListener('click', nextPhase);
 
   const panel = find('import-panel');
   const loadButton = find('load-deck');

@@ -1045,3 +1045,59 @@ body {
 .reminder p {
   margin: 4px 0 0;
 }
+
+/* A die in each corner for the cards each player has drawn, see draws.js. It's around the card
+   itself, so the corners stay in the order of the seats when it's tapped. */
+.draws {
+  position: absolute;
+  inset: -4px;
+  pointer-events: none;
+}
+
+.card.tapped .draws {
+  inset: 21px -29px; /* the card's shape on its side */
+}
+
+.draws button {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 2px solid var(--player);
+  border-radius: 7px;
+  background: rgb(23 24 29 / 65%);
+  opacity: 0;
+  pointer-events: auto;
+}
+
+.draws button:nth-child(2),
+.draws button:nth-child(3) {
+  right: 0;
+  left: auto;
+}
+
+.draws button:nth-child(3),
+.draws button:nth-child(4) {
+  top: auto;
+  bottom: 0;
+}
+
+.card:hover .draws button {
+  opacity: 0.8;
+}
+
+.draws button.filled,
+.card:hover .draws button.filled {
+  border-color: #17181d;
+  background: var(--player);
+  color: #17181d;
+  font: bold 20px/26px system-ui, sans-serif;
+  box-shadow: 0 2px 5px rgb(0 0 0 / 60%);
+  opacity: 1;
+}
+
+.draws button.out {
+  display: none;
+}

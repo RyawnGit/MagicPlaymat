@@ -24,50 +24,27 @@ function updateTurn() {
   display.style.color = turnOwner ? PLAYER_COLORS[turnOwner] : '';
   showLandsLeft(); // see lands.js
   cards.forEach(showGiven); // see given.js
+  cards.forEach(showDraws); // see draws.js
   if (!handWindow) return;
 
   const find = (id) => handWindow.document.getElementById(id);
   find('previous-phase').disabled = !isPlaying || !phaseHistory.length;
-  if (turnOwner) showTheirTurn(find, isPlaying);
-  else showYourTurn(find, isPlaying);
-  showSeats(); // see stack.js
-  showTable(); // see world.js
-}
-
-// The blue button is whichever one carries the game on.
-function showYourTurn(find, isPlaying) {
-  // After the last phase, only Next turn can start another turn.
-  const next = turn ? PHASES[phase + 1] : undefined;
+  // After the last phase, only Next turn carries on. Other players' turns have no phases.
+  const next = turn && !turnOwner ? PHASES[phase + 1] : undefined;
   find('next-turn').disabled = !isPlaying;
-  find('next-turn').textContent = 'Next turn';
   find('next-phase').disabled = !isPlaying || !next;
   find('next-phase').textContent = next ? `Next: ${next}` : 'Next phase';
+  // The blue button is whichever one carries the game on.
   find('next-phase').classList.toggle('primary', Boolean(next));
   find('next-turn').classList.toggle('primary', !next);
-  find('phase-strip').replaceChildren(...PHASES.map((name, i) => createStep(name, Boolean(turn) && i === phase)));
-}
-
-function showTheirTurn(find, isPlaying) {
-  const next = nextPlayer();
-  find('next-turn').disabled = !isPlaying || !next; // the other button does it
-  find('next-turn').textContent = 'My turn';
-  find('next-turn').classList.remove('primary');
-  find('next-phase').disabled = !isPlaying;
-  find('next-phase').textContent = next ? `Next: ${shorten(players[next], 9)}` : 'My turn';
-  find('next-phase').classList.add('primary');
-  find('phase-strip').replaceChildren(...seatOrder().filter((player) => !outPlayers.includes(player)).map((player) => {
-    const step = createStep(players[player] + (player === turnOwner ? "'s turn" : ''), player === turnOwner);
-    step.style.borderColor = PLAYER_COLORS[player];
-    if (player === turnOwner) step.style.color = PLAYER_COLORS[player];
+  find('phase-strip').replaceChildren(...PHASES.map((name, i) => {
+    const step = document.createElement('span');
+    step.textContent = name;
+    step.classList.toggle('current', turn > 0 && !turnOwner && i === phase);
     return step;
   }));
-}
-
-function createStep(name, isCurrent) {
-  const step = document.createElement('span');
-  step.textContent = name;
-  step.classList.toggle('current', isCurrent);
-  return step;
+  showSeats(); // see stack.js
+  showTable(); // see world.js
 }
 
 function resetTurns() {
@@ -115,6 +92,7 @@ function leavePhase(isTurnOver) {
     turnOwner,
     spellsThisTurn,
     drawnThisTurn,
+    playerDraws,
     phase,
     mana: { ...pool },
     kept: { ...keptThisTurn },
@@ -143,7 +121,7 @@ function previousPhase() {
   const before = phaseHistory.pop();
   const owner = before.turnOwner ?? 0; // older saved games have none of these
   if (before.turn !== turn || owner !== turnOwner) {
-    ({ landsPlayed = 0, extraLands = 0, spellsThisTurn = [], drawnThisTurn = 0 } = before);
+    ({ landsPlayed = 0, extraLands = 0, spellsThisTurn = [], drawnThisTurn = 0, playerDraws = {} } = before);
   }
   turnOwner = owner;
   turn = before.turn;
@@ -179,10 +157,10 @@ function isStillInPlay(card) {
   return cards.includes(card) && isOnBattlefield(card);
 }
 
-// For the shortcuts. Only the buttons start or end your turn.
+// For the shortcuts. Only the Next turn button starts or ends your turn.
 function stepPhase() {
   if (turnOwner && nextPlayer()) passTurn();
-  else if (turnOwner) announce('Click My turn to start your turn');
+  else if (turnOwner) announce('Click Next turn to start your turn');
   else if (turn && phase < PHASES.length - 1) nextPhase();
   else announce('Click Next turn to start a turn');
 }
@@ -283,7 +261,7 @@ function stopForEndStep() {
     updateTurn();
     triggerOnPhase();
   }
-  announce(`End step first. Then click ${turnOwner ? 'the button' : 'Next turn'} again`, 4000);
+  announce('End step first. Then click Next turn again', 4000);
   return true;
 }
 
@@ -292,6 +270,7 @@ function endTurn() {
   const messages = leavePhase(true);
   spellsThisTurn = [];
   drawnThisTurn = 0;
+  playerDraws = {}; // see draws.js
   endPermissions(turn + 1); // see zones.js
   return messages;
 }

@@ -38,6 +38,7 @@ function resetEvents() {
   attackedAlready.clear();
   drawnThisTurn = 0;
   drawStepTurn = 0; // see theirs.js
+  playerDraws = {}; // see draws.js
 }
 
 function doLater(phaseName, card, text, run) {
@@ -299,6 +300,7 @@ function cardsDrawn(amount) {
   if (!amount || mulligan) return;
   const before = drawnThisTurn;
   drawnThisTurn += amount;
+  cards.forEach(showDraws); // see draws.js
   theirsOnDraw(amount, before); // see theirs.js
   for (const trigger of findTriggers(EVENT_TRIGGER)) {
     const what = trigger.match[1].match(DRAW_HEAD)?.[1];

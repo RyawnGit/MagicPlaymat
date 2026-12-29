@@ -417,7 +417,7 @@ function setUpStack(find) {
   showSeats();
 }
 
-// Each player's square, with a ring around whose turn it is. Clicking one opens the table, and
+// Each player's square, filled in for whose turn it is. Clicking one opens the table, and
 // dragging yours changes your seat.
 function showSeats() {
   if (!handWindow) return;

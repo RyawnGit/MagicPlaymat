@@ -347,7 +347,7 @@
 <body>
   <main id="playmat">
     <!-- The last digits go up by 1 with every push to GitHub: v0.00011, v0.00012. -->
-    <span id="version">v0.00027</span>
+    <span id="version">v0.00028</span>
     <div id="command-zone" class="zone"><span class="zone-label">Command zone</span><div id="commander-tax" title="Extra cost to cast your commander again" hidden></div></div>
     <div id="exile" class="zone"><span class="zone-label">Exile <span id="exile-count">0</span></span></div>
     <div id="graveyard" class="zone"><span class="zone-label">Graveyard <span id="graveyard-count">0</span></span></div>
@@ -771,12 +771,7 @@
       }
 
       #hand-tools #seats .own {
-        background: var(--player);
-        color: var(--on-accent);
         font-weight: bold;
-      }
-
-      #hand-tools #seats .own {
         cursor: grab;
         touch-action: none;
       }
@@ -787,8 +782,9 @@
       }
 
       /* Whose turn it is. */
-      #seats .current {
-        box-shadow: 0 0 0 1px var(--panel), 0 0 0 3px #fff;
+      #hand-tools #seats .current {
+        background: var(--player);
+        color: var(--on-accent);
       }
 
       #seats .out {
@@ -1310,7 +1306,7 @@
     [
       'deck', 'symbols', 'mana', 'count', 'abilities', 'hand', 'look', 'floating', 'cast',
       'effects', 'extras', 'untap', 'targets', 'given', 'lands', 'pings', 'enter', 'owed', 'tokens', 'counter-symbols', 'counters', 'attach',
-      'soulbond', 'exiled', 'triggers', 'events', 'theirs', 'copies', 'textbox', 'sagas', 'zones', 'mill', 'stack', 'loop', 'boxes', 'inspect', 'world', 'turns',
+      'soulbond', 'exiled', 'triggers', 'events', 'draws', 'theirs', 'copies', 'textbox', 'sagas', 'zones', 'mill', 'stack', 'loop', 'boxes', 'inspect', 'world', 'turns',
       'log', 'piles', 'undo', 'app', 'straighten',
     ].forEach((name) => document.write(`<script src="${name}.js?${Date.now()}"><\/script>`));
   </script>
