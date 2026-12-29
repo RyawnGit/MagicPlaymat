@@ -68,9 +68,19 @@ body {
   width: 126px;
   height: 176px;
   border-radius: 6px;
-  outline: 1px solid rgb(255 255 255 / 20%); /* so it still shows on a black playmat */
   background: rgb(0 0 0 / 20%);
   box-shadow: inset 0 3px 10px rgb(0 0 0 / 50%), 0 2px 0 rgb(255 255 255 / 16%); /* pressed in */
+}
+
+/* Stitched like the playmat's edge, around the zone and its label. It's far enough out that
+   the library's thickness (MAX_THICKNESS in app.js) doesn't cover it. */
+.zone::before {
+  content: "";
+  position: absolute;
+  inset: -7px -9px -21px;
+  border: 2px dashed rgb(255 255 255 / 35%);
+  border-radius: 10px;
+  pointer-events: none;
 }
 
 /* Has cards in it. app.js makes the library's thicker, by how many are left. */
@@ -80,8 +90,11 @@ body {
 
 /* Before the game starts, zones can be dragged. */
 .arranging .zone {
-  outline: 3px dashed #fff;
   cursor: move;
+}
+
+.arranging .zone::before {
+  border-color: rgb(255 255 255 / 75%);
 }
 
 .arranging .card-side {
