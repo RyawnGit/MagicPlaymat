@@ -27,7 +27,7 @@ function setLoop(next) {
 
 // ---------- Noting each action ----------
 
-// Each step is { card, name, image, label, text, mana }. An ability that taps its card is one step.
+// Each step is { card, data, name, image, label, text, mana }. An ability that taps its card is one step.
 function noteLoopStep(card, label, text = '') {
   if (loop?.stage !== 'recording') return;
   const last = loop.steps.at(-1);
@@ -36,7 +36,7 @@ function noteLoopStep(card, label, text = '') {
     return;
   }
   const { name, image } = stackItem(card, shownName(card), '');
-  setLoop({ ...loop, steps: [...loop.steps, { card, name, image, label, text, mana: {} }] });
+  setLoop({ ...loop, steps: [...loop.steps, { card, data: card.data, name, image, label, text, mana: {} }] });
 }
 
 // Mana made or spent belongs to the last step.
@@ -271,6 +271,7 @@ function createLoopStep({ step, caption, count }) {
     image.alt = step.name;
     image.draggable = false; // so dragging it moves the box
     picture.append(image);
+    drawTextBox(image, step.data); // see textbox.js
   }
   if (count > 1) picture.append(createPart(document, 'span', 'stack-count', `\u00d7${count}`));
   const words = createPart(document, 'p', '');

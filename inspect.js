@@ -85,6 +85,7 @@ function setUpInspect(find) {
   showInspected = () => {
     updateStackPanel(); // it can add the card showing
     picture.hidden = !inspected;
+    drawTextBox(picture, inspected?.data, false, 'xMidYMid meet'); // see textbox.js
     find('inspect-tip').hidden = Boolean(inspected);
     if (!inspected) return;
     const { data, flipped } = inspected;

@@ -216,8 +216,8 @@ function startTrigger({ watcher, from, line, modes, isUnsure }, fullEffect, it, 
 // Runs when cards enter the battlefield together, however they got there. A card's
 // abilities about itself entering are in enter.js.
 function triggerOnEnter(entered) {
-  // Clones trigger once they've become something.
-  const arrived = entered.filter((card) => isOnBattlefield(card) && currentFace(card) && !linesOf(card).some(readClone));
+  // Clones trigger once they've become something, and cards like Deadpool once they've swapped.
+  const arrived = entered.filter((card) => isOnBattlefield(card) && currentFace(card) && !linesOf(card).some(readClone) && !exchangesFirst(card));
   if (!arrived.length) return;
   for (const trigger of findTriggers(ENTERS_TRIGGER)) {
     const { watcher, match: [, subject, rest, effect] } = trigger;

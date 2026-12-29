@@ -906,10 +906,11 @@ function showSide(card, zone) {
   if (image.src !== face) image.src = face;
   image.alt = card.name;
   image.hidden = showBack;
+  drawTextBox(image, card.data, showBack); // see textbox.js
   const badge = side.querySelector('.badge');
   const draws = card.inLibrary && drawCount > 1;
   badge.textContent = (draws && `Draw ${drawCount}`) || (card.token && 'Token')
-    || (card.playable && 'Exiled') || (card.borrowed && 'Borrowed') || (card.original && 'Copy')
+    || (card.playable && 'Exiled') || (card.borrowed && 'Borrowed') || (card.original && !card.data.textBox && 'Copy')
     || (isQuiet(card) && isOnBattlefield(card) && 'Triggers off') || '';
   badge.hidden = !badge.textContent || !(onPlaymat || card.borrowed) || (showBack && !draws);
   side.classList.toggle('borrowed', card.borrowed && !showBack);

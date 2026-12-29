@@ -13,7 +13,7 @@ const waiting = []; // { card, run }, in order
 let isWaiting = false;
 
 function isBusy() {
-  return Boolean(shuffling || search || look || promptCard || picking || pairing);
+  return Boolean(shuffling || search || look || promptCard || picking || pairing || exchanging);
 }
 
 // A token that died is gone, but what it triggered still happens.
@@ -348,7 +348,7 @@ function askWhatToCopy(card, { subject, isTheirs }) {
     enteringCopy = card;
     becomeCard(card, data); // then its own enter abilities happen
   };
-  pickCards(card, isTheirs ? [] : cardsInPlay(subject, card, true), 1, 'to copy', (other) => choose(other.data), {
+  pickCards(card, isTheirs ? [] : cardsInPlay(subject, card, true), 1, 'to copy', (other) => choose(printedData(other.data)), {
     label: "Another player's card",
     run: () => {
       findTheirCard(card);
@@ -447,7 +447,7 @@ function readEnterActions(fullText, card, name, it) {
       },
     }].sort((a, b) => a.start - b.start);
   }
-  return [readDraw, readCounters, readEarthbend, readUntap, readReturn, readReturnIt, readBlink, readBlinkItself, readMana, readTokens, readCopy, readImpulse, readMill]
+  return [readDraw, readCounters, readEarthbend, readUntap, readReturn, readReturnIt, readBlink, readBlinkItself, readMana, readTokens, readCopy, readCastCopy, readImpulse, readMill]
     .map((read) => read(text, card, name, it)).filter(Boolean)
     .sort((a, b) => a.start - b.start);
 }
@@ -458,7 +458,7 @@ function readOtherEffects(fullText, card) {
     .replace(/(?:^|(?<=\.\s))(?:when|whenever|at the beginning)\b[^.]*\.?/gi, ''); // happens later
   const isSpell = Boolean(spellBeingUsed(card)); // see soulbond.js
   const itself = BLINKS_ITSELF.test(text) ? [] : [readBlinkItself]; // that one is done in abilities.js
-  return [readCounters, readEarthbend, readReturn, readBlink, ...itself, readTokens, readCopy, ...(isSpell ? [] : [readImpulse, readMill])]
+  return [readCounters, readEarthbend, readReturn, readBlink, ...itself, readTokens, readCopy, readCastCopy, ...(isSpell ? [] : [readImpulse, readMill])]
     .map((read) => read(text, card, shownName(card), card)).filter(Boolean)
     // "Put a +1/+1 counter on it" is about the spell's target, like Essence Flux's.
     .filter(({ part }) => !(isSpell && /^put\b.*\bcounters? on (?:it|him|her)\b/i.test(part)))
@@ -694,6 +694,10 @@ function useEnterAbilities(card) {
   const clone = lines.map(readClone).find(Boolean);
   if (clone) {
     whenFree(card, () => askWhatToCopy(card, clone));
+    return;
+  }
+  if (exchangesFirst(card)) { // see textbox.js
+    whenFree(card, () => askToExchange(card));
     return;
   }
   // Body Double copies a card in a graveyard, which has to be found with T.

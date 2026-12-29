@@ -23,7 +23,7 @@ function readCopy(text, card, name, it = card) {
   if (!target && !isEach && !isHost && !/^(?:it|that|this|those|them|him|her)\b/i.test(what) && !isAboutItself(what, name)) return null;
 
   const use = (other) => withAmount(card, 'create how many copies?', copyAmount(word, differences, card), async (amount) => {
-    const data = changeCopy(other.data, differences);
+    const data = changeCopy(printedData(other.data), differences);
     const made = await createTokens(card, data, amount, { token: true, tapped: Boolean(tapped), flipped: other.flipped });
     if (end) loseAtEnd(card, made, (end[1] ?? end[2]).toLowerCase());
   });

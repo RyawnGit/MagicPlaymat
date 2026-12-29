@@ -39,11 +39,11 @@ async function loadTokens(ids) {
 
 // Finds cards and tokens with every typed word in their name. The most played
 // come first, after any exact match.
-async function searchScryfall(text) {
+async function searchScryfall(text, filter = '') {
   const words = text.replace(/[\u2018\u2019]/g, "'").replace(/["\\]/g, ' ')
     .split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word));
   if (!words.length) return [];
-  const query = `${words.map((word) => `name:"${word}"`).join(' ')} -layout:art_series`;
+  const query = `${words.map((word) => `name:"${word}"`).join(' ')} ${filter} -layout:art_series`;
   const params = new URLSearchParams({
     q: query, unique: 'cards', order: 'edhrec', include_extras: 'true',
   });
@@ -172,11 +172,12 @@ function becomeCard(card, data) {
 
 function turnBack(card) {
   const oldName = card.name;
+  const wasSwapped = Boolean(card.data.textBox); // see textbox.js
   closePrompt(card);
   setIdentity(card, card.original);
   card.original = null;
   animateTurn(card, () => showSide(card, 'playmat'));
-  announce(`${oldName} turned back into ${card.name}`);
+  announce(wasSwapped ? `${card.name} has its own text box again` : `${oldName} turned back into ${card.name}`);
   closeTokenMenu();
 }
 
@@ -259,8 +260,15 @@ async function showResults(card, text) {
   const thisSearch = latestSearch;
   searchStatus.textContent = 'Searching...';
   try {
-    const results = await searchScryfall(text);
+    const results = await searchScryfall(text, exchanging ? 'type:creature' : '');
     if (thisSearch !== latestSearch) return;
+    if (exchanging) {
+      const own = ownCreatures(text);
+      searchStatus.textContent = own.length ? 'Yours first, then any other creature:'
+        : results.length ? "Another player's creature:" : 'No creatures found.';
+      tokenResults.replaceChildren(...own, ...results.map((data) => createPicture(data, () => exchangeWith({ data }))));
+      return;
+    }
     searchStatus.textContent = results.length ? 'Click a card to choose it:' : 'No cards found.';
     tokenResults.replaceChildren(...results.map((data) =>
       createPicture(data, () => chooseResult(card, data))));
@@ -287,12 +295,12 @@ function openTokenMenu(card) {
   clearResults();
 
   tokenActions.replaceChildren(createButton(`Create a token copy of ${card.name}`,
-    () => makeTokens(card, card.data, { flipped: card.flipped })));
+    () => makeTokens(card, printedData(card.data), { flipped: card.flipped })));
   if (card.original && !card.pile) {
-    tokenActions.append(createButton(`Turn back into ${card.original.name}`, () => turnBack(card)));
+    tokenActions.append(createButton(card.data.textBox ? 'Give back its own text box' : `Turn back into ${card.original.name}`, () => turnBack(card)));
   }
 
-  tokenActions.append(...pairButtons(card), ...damageButtons(card), ...eventButtons(card));
+  tokenActions.append(...pairButtons(card), ...exchangeButtons(card), ...damageButtons(card), ...eventButtons(card));
 
   showAbilities(card);
   placeMenu(tokenMenu, card);
@@ -306,12 +314,14 @@ function closeTokenMenu(card = menuCard) {
   enteringCopy = null;
   tokenMenu.hidden = true;
   clearResults();
+  stopExchange(); // see textbox.js
 }
 
 tokenSearch.addEventListener('input', () => {
   clearResults();
   const card = menuCard;
   const text = tokenSearch.value.trim();
+  if (!text && exchanging) showOwnCreatures(); // see textbox.js
   if (text.length < 2) return;
   searchTimer = setTimeout(() => showResults(card, text), SEARCH_DELAY_MS);
 });

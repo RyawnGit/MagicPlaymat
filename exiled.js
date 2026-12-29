@@ -1,7 +1,7 @@
 // Cards that exile others and share their abilities, like Agatha's Soul Cauldron, or use
-// their colours, like Chrome Mox. A card it exiled goes to the exile pile with exiledWith set
+// their colours, like Chrome Mox, or cast copies of them, like Isochron Scepter. A card it exiled goes to the exile pile with exiledWith set
 // to it, and the playmat lists them on it. Also cards with the abilities of others in play,
-// like Marvin. Uses functions from app.js, abilities.js, enter.js, mana.js, tokens.js and untap.js.
+// like Marvin. Uses functions from app.js, abilities.js, cast.js, enter.js, mana.js, tokens.js and untap.js.
 
 // "Creatures you control with +1/+1 counters on them have all activated abilities of all
 // creature cards exiled with Agatha's Soul Cauldron." The parts are who, and which cards.
@@ -151,23 +151,26 @@ function exileButtons(source, data) {
 // ---------- Imprint ----------
 
 // Cards like Chrome Mox: "you may exile a nonartifact, nonland card from your hand", then
-// "{T}: Add one mana of any of the exiled card's colors."
-const IMPRINTS_CARD = /^you may exile an? (.*?)card from your hand\b/i;
+// "{T}: Add one mana of any of the exiled card's colors." Isochron Scepter exiles "an instant
+// card with mana value 2 or less", and copies it instead.
+const IMPRINTS_CARD = /^you may exile an? ([^.]*?card(?: with [^.]*?)?) from your hand\b/i;
 const EXILED_COLORS = /\bof the exiled card's colors?\b/i;
+
+const CASTS_COPY = /\b(?:you may )?copy the exiled card\. (?:if you do, )?you may cast the copy without paying its mana cost\b/i;
 
 let imprinting = null; // while its question is open: { source, kind }
 
-// Which cards can be imprinted, like "nonartifact nonland ", or null if it doesn't imprint
-// for colours. Both words must fit, so the comma is left out.
+// Which cards can be imprinted, like "nonartifact nonland card", or null if the app doesn't use
+// what it exiles. Both words must fit, so the comma is left out.
 function readImprint(source, text) {
   const match = text.match(IMPRINTS_CARD);
-  return match && linesOf(source).some((line) => EXILED_COLORS.test(line))
+  return match && linesOf(source).some((line) => EXILED_COLORS.test(line) || CASTS_COPY.test(line))
     ? match[1].replace(/,\s*/g, ' ') : null;
 }
 
 // The hand is private, so the playmat can't list it. The card is dragged to exile instead.
 function askToImprint(source, kind) {
-  showPrompt(source, `${source.name}: drag a ${kind}card from your hand to exile`, []);
+  showPrompt(source, `${source.name}: drag ${/^[aeiou]/i.test(kind) ? 'an' : 'a'} ${kind} from your hand to exile`, []);
   imprinting = { source, kind };
 }
 
@@ -175,7 +178,7 @@ function askToImprint(source, kind) {
 function imprintCard(card) {
   if (!imprinting || imprinting.source !== promptCard) return;
   const { source, kind } = imprinting;
-  if (!fitsExileKind(card.data, kind)) return;
+  if (kind !== 'card' && !readRequirements([`a ${kind}`]).canFind(card.data)) return;
   imprinting = null;
   closePrompt(source);
   card.exiledWith = source;
@@ -187,6 +190,27 @@ function imprintCard(card) {
 function isExiledColor(source, mana) {
   return exiledCards(source).some(({ data }) =>
     Object.keys(mana).every((color) => data.colors?.includes(color)));
+}
+
+// "You may copy the exiled card. If you do, you may cast the copy without paying its mana
+// cost." Read like the effects in enter.js. The copy is cast from exile, where the card stays.
+function readCastCopy(text, card) {
+  const match = text.match(CASTS_COPY);
+  if (!match) return null;
+  const run = () => {
+    const found = exiledCards(card);
+    if (!found.length) announce(`${card.name} hasn't exiled a card`);
+    else if (found.length === 1) castCopy(card, found[0]);
+    else {
+      showPrompt(card, `${card.name}: copy which card?`,
+        found.map((other) => ({ label: other.name, run: () => castCopy(card, other) })));
+    }
+  };
+  return { start: match.index, part: match[0], isAsked: false, run };
+}
+
+function castCopy(source, card) {
+  castCard(card, false, 'exile', { mana: '', keyword: source.name }); // see cast.js
 }
 
 // ---------- Leaving ----------

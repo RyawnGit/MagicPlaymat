@@ -79,7 +79,7 @@ function captureGame() {
 function summarise(state) {
   return JSON.stringify([
     state.cards.map(({ card, fields, timesCast }) => [
-      card.id, fields.data.name, fields.zone, fields.pile, fields.faceDown, fields.tutored, fields.notEntered,
+      card.id, fields.data.name, fields.data.textBox?.name, fields.zone, fields.pile, fields.faceDown, fields.tutored, fields.notEntered,
       fields.tapped, fields.flipped, fields.handDown, fields.given, fields.attachedTo?.id, fields.pairedWith?.id,
       fields.exiledWith?.id, fields.counters, fields.classLevel, fields.earthbent, fields.loyaltyUses,
       Boolean(fields.playable), fields.chosenType, timesCast,
@@ -166,6 +166,7 @@ function stopEverything() {
   showOwed();
   resolvingAll = false;
   closePrompt();
+  if (exchanging) exchanging.isEntering = false;
   closeTokenMenu();
   closeCounterMenu();
   stopPicking();

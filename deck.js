@@ -157,6 +157,7 @@ function toCard(scryfallCard) {
     toughness: front.toughness ?? null,
     name: scryfallCard.name,
     image: images.normal,
+    frame: scryfallCard.frame, // the year of its design, for textbox.js
     // Only double-faced cards have an image per face. Split cards don't.
     backImage: scryfallCard.image_uris ? null : faces[1]?.image_uris?.normal ?? null,
     text: scryfallCard.oracle_text ?? faces.map((face) => face.oracle_text).join('\n'),
@@ -464,7 +465,8 @@ function savedDeckNames() {
 // printings up again, using the Scryfall ID in each image address.
 async function updateSavedDeck(deck) {
   const isOld = (card) => card.tokens === undefined || card.faces?.[0]?.manaCost === undefined
-    || card.faces.some((face) => /\bPlaneswalker\b/.test(face.typeLine) && face.loyalty === undefined);
+    || card.faces.some((face) => /\bPlaneswalker\b/.test(face.typeLine) && face.loyalty === undefined)
+    || (card.frame === undefined && /\bexchange [^.]*\btext box/i.test(card.text)); // like Deadpool, see textbox.js
   if (![...deck.commanders, ...deck.library].some(isOld)) return deck;
 
   const idOf = (card) => card.image.match(/([0-9a-f-]{36})\.jpg/)?.[1];
