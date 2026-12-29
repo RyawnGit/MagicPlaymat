@@ -1,6 +1,7 @@
 // What happens when a card enters: "When this creature enters, ..." abilities, counters
 // it enters with, and clones. Anything the app can't do is shown as a reminder.
-// Uses functions from app.js, effects.js, untap.js, look.js, tokens.js and counters.js.
+// Uses functions from app.js, effects.js, untap.js, look.js, tokens.js, counters.js and
+// soulbond.js.
 
 const WAIT_MS = 150;
 const REMINDER_MS = 9000;
@@ -90,6 +91,8 @@ function readAmount(word, rest, card) {
     return { amount: (card.castFrom && card.castX) || 0, isSure: true };
   }
   if (!/\bfor each\b|\bequal to\b|\bwhere X is\b/i.test(rest)) return { amount: known ?? 1, isSure: known !== null };
+  const own = countOwnCounters(rest, card); // see mana.js
+  if (own !== null) return { amount: (known ?? 1) * own, isSure: true };
   const counted = countAmount(rest, card, null, currentBoard());
   return { amount: (known ?? 1) * (counted?.amount ?? 1), isSure: Boolean(counted && !counted.isGuess) };
 }
@@ -129,7 +132,8 @@ function cardsInPlay(subject, source, isOther) {
 function readCounters(text, card, name, it = card) {
   const match = text.match(/\bput (a number of|\w+) (?:additional )?((?:first|double) strike|\S+) counters? on ([^.,;]+)([^.;]*)/i);
   if (!match || !COUNTER_NAMES.includes(match[2].toLowerCase())) return null;
-  const [part, word, counterName, place, rest] = match;
+  const [part, word, counterName, place, after] = match;
+  const rest = after.replace(/,? then\b.*$/i, ''); // like The One Ring's draw
   const counter = counterName.toLowerCase();
   const add = (run) => ({
     start: match.index,
@@ -174,7 +178,7 @@ function readUntap(text, card) {
 
 // "Return target card from your graveyard to your hand", or "to the battlefield".
 function readReturn(text, card) {
-  const match = text.match(/\breturn ((?:[\w-]+ ){0,4}?)target ((?:[\w/,-]+ )*?)cards?((?: with| named) [^.]*?)? from your graveyard to (your hand|the battlefield)( tapped)?/i);
+  const match = text.match(/\b(?:return|put) ((?:[\w-]+ ){0,4}?)target ((?:[\w/,-]+ )*?)cards?((?: with| named) [^.]*?)? from (?:your|a) graveyard (?:on)?to (your hand|the battlefield)( tapped)?/i);
   if (!match) return null;
   const [part, count, kind, condition = '', place, tapped] = match;
   const { canFind } = readRequirements([`a ${kind}card${condition}`]);
@@ -209,9 +213,10 @@ function returnCard(card, isHand, isTapped) {
 
 function readMana(text, card) {
   const parts = readSpellMana(text, cards.filter((other) => other.pile === 'graveyard').length);
-  const match = text.match(/\badd [^.]+/i);
+  // Birgi's mana stays until end of turn.
+  const match = text.match(/\badd [^.]+(\. Until end of turn, you don't lose this mana[^.]*)?/i);
   return parts.length && match
-    ? { start: match.index, part: match[0], run: () => addSpellMana(card, parts, false, () => {}) } : null;
+    ? { start: match.index, part: match[0], run: () => addSpellMana(card, parts, Boolean(match[1]), () => {}) } : null;
 }
 
 // ---------- Tokens ----------
@@ -356,10 +361,11 @@ function applyCastConditions(text, card) {
 }
 
 // The words after "When this creature enters,", each with any choices listed below it.
-function readEnterTriggers(lines, name) {
+function readEnterTriggers(lines, name, isTapped = false) {
   return lines.flatMap((line, i) => {
     const match = line.match(/^(?:[^".]*? \u2014 )?when(?:ever)? (.+?) enters\b([^,]*), (.+)$/i);
     if (!match || !isAboutItself(match[1], name)) return [];
+    if (/^ untapped\b/i.test(match[2]) && isTapped) return []; // like Mystic Sanctuary's
     const after = lines.slice(i + 1);
     const end = after.findIndex((other) => !other.startsWith('\u2022'));
     return [{ text: match[3], modes: after.slice(0, end === -1 ? undefined : end) }];
@@ -382,9 +388,28 @@ function readEnterActions(fullText, card, name, it) {
       },
     }];
   }
-  return [readDraw, readCounters, readEarthbend, readUntap, readReturn, readMana, readTokens]
+  return [readDraw, readCounters, readEarthbend, readUntap, readReturn, readBlink, readMana, readTokens]
     .map((read) => read(text, card, name, it)).filter(Boolean)
     .sort((a, b) => a.start - b.start);
+}
+
+// The parts of an activated ability or a spell that nothing else does, as { start, part, run }.
+function readOtherEffects(fullText, card) {
+  const text = fullText.replace(/\([^)]*\)|"[^"]*"/g, '')
+    .replace(/(?:^|(?<=\.\s))(?:when|whenever|at the beginning)\b[^.]*\.?/gi, ''); // happens later
+  const isSpell = Boolean(spellBeingUsed(card)); // see soulbond.js
+  return [readCounters, readEarthbend, readReturn, readBlink, readTokens]
+    .map((read) => read(text, card, shownName(card), card)).filter(Boolean)
+    // "Put a +1/+1 counter on it" is about the spell's target, like Essence Flux's.
+    .filter(({ part }) => !(isSpell && /^put\b.*\bcounters? on (?:it|him|her)\b/i.test(part)))
+    .sort((a, b) => a.start - b.start)
+    // Asks first if it depends on something.
+    .map((action) => {
+      const before = text.slice(0, action.start);
+      const after = text.slice(action.start + action.part.length);
+      const isAsked = /^\s*(?:\u2022|\+)|\bif\b|\bmay\b/i.test(before) || /^ (?:if|unless)\b/i.test(after);
+      return isAsked ? { run: () => showPrompt(card, `${card.name}: ${shorten(action.part, 160)}`, [{ label: 'Do it', run: action.run }]) } : { run: action.run };
+    });
 }
 
 // Words that mean something still has to be done by hand.
@@ -404,12 +429,57 @@ function useEnterText(card, text, name, it = card) {
   // skipped anyway, so those don't ask twice.
   const before = text.slice(0, actions[0].start);
   const isAsked = actions[0].isAsked ?? (/\bif\b/i.test(before)
-    || (/\bmay $/i.test(before) && !/^(?:tap|untap|return)\b/i.test(text.slice(actions[0].start)))
+    || (/\bmay $/i.test(before) && !/^(?:tap|untap|return|exile)\b/i.test(text.slice(actions[0].start)))
     || /\bmay (?=\S)/i.test(before)
     || /^ (?:if|unless)\b/i.test(text.slice(actions[0].start + actions[0].part.length)));
   if (!isAsked) runAll();
   else whenFree(card, () => showPrompt(card, `${card.name}: ${shorten(text, 160)}`, [{ label: 'Do it', run: runAll }]));
   offerDamage(card, text, it);
+}
+
+// Whether you control "a Forest or a Plains", "two or fewer other lands" or "three or more
+// artifacts". It's null if the app can't tell.
+function meetsControl(card, words) {
+  const match = words.match(/^you control (?:(\w+) or (more|fewer) )?(.+)$/i);
+  if (!match) return null;
+  const [, number, direction, subject] = match;
+  const kind = subject.replace(/\bother /i, '').split(/\s+/).map(singular).join(' ');
+  if (!kind.split(/\s+/).every((word) => /^(?:an?|or)$/i.test(word) || readWord(word))) return null;
+  const count = cards.filter((other) => isOnBattlefield(other) && !other.notEntered && currentFace(other)
+    && !(other === card && /\bother /i.test(subject)) && isOneOf(other, kind, card)).length;
+  const limit = NUMBER_WORDS[number?.toLowerCase()] ?? 1;
+  return direction?.toLowerCase() === 'fewer' ? count <= limit : count >= limit;
+}
+
+// "This land enters tapped", with "unless you control two or more basic lands", or
+// "you may pay 2 life. If you don't, it enters tapped".
+function enterTapped(card, line, name) {
+  const tapIt = () => {
+    if (!isOnBattlefield(card) || card.tapped) return;
+    card.tapped = true;
+    settle(card);
+    render(card);
+    arrangeAttached(card);
+  };
+  const choice = line.match(/\byou may ([^.]+)\. If you don't, (?:it|this \w+) enters tapped\b/i);
+  if (choice) {
+    whenFree(card, () => showPrompt(card, `${name}: ${choice[1]}?`, [
+      { label: capitalize(choice[1]), run: () => {} },
+      { label: 'It enters tapped', run: tapIt },
+    ]));
+    return;
+  }
+  const match = line.match(/^([^.,]+?) enters tapped\b(?: with [^.]*?)?(?: unless ([^.]+))?\.?$/i);
+  if (!match || !isAboutItself(match[1], name)) return;
+  const [, , unless] = match;
+  if (!unless) {
+    tapIt();
+    return;
+  }
+  if (/^you have two or more opponents$/i.test(unless)) return;
+  const isMet = /^it's your first, second, or third turn\b/i.test(unless) ? turn <= 3 : meetsControl(card, unless);
+  if (isMet === false) tapIt();
+  if (isMet === null) whenFree(card, () => showPrompt(card, `${name} enters tapped unless ${unless}.`, [{ label: 'It enters tapped', run: tapIt }]));
 }
 
 // Counters a card enters with, like Wishclaw Talisman's.
@@ -454,9 +524,11 @@ function useEnterAbilities(card) {
   // Body Double copies a card in a graveyard, which has to be found with T.
   const otherClone = lines.find((line) => /\benter(?: tapped)? as a copy of\b/i.test(line));
   if (otherClone) showReminder(card, otherClone);
+  if (!card.tapped) lines.forEach((line) => enterTapped(card, line, name));
   lines.forEach((line) => addEnterCounters(card, line, name));
+  addModularCounters(card); // see counters.js
   makeExtraCopies(card); // see extras.js
-  for (const { text: fullText, modes } of readEnterTriggers(lines, name)) {
+  for (const { text: fullText, modes } of readEnterTriggers(lines, name, card.tapped)) {
     const text = applyCastConditions(fullText, card);
     // see triggers.js
     if (text) queueTrigger(card, [text, ...modes].join(' '), () => useTriggerText(card, text, modes, name));

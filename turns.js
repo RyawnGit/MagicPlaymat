@@ -42,6 +42,7 @@ function updateTurn() {
 function resetTurns() {
   turn = 0;
   spellsThisTurn = []; // see triggers.js
+  turnEffects = []; // see counters.js
   phase = 0;
   phaseHistory = [];
 }
@@ -61,7 +62,9 @@ function leavePhase(isTurnOver) {
     keepsAdded: Boolean(keepBox?.checked),
     tapped: [], // filled in by nextTurn, as is stunned
     stunned: [],
+    turnEffects,
   };
+  if (isTurnOver) turnEffects = [];
   const messages = emptyMana(isTurnOver);
   phaseHistory.push({ ...before, manaAfter: { ...pool }, keptAfter: { ...keptThisTurn }, floatingAfter: copyFloating() });
   return messages;
@@ -75,6 +78,7 @@ function previousPhase() {
   const before = phaseHistory.pop();
   turn = before.turn;
   phase = before.phase;
+  if (!turnEffects.length) turnEffects = before.turnEffects;
 
   for (const color of MANA_COLORS) {
     pool[color] = Math.max(0, before.mana[color] + pool[color] - before.manaAfter[color]);

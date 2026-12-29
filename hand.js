@@ -82,9 +82,10 @@ function useFromHand(card, ability) {
 
 // For the A key. With more than one ability, asks which.
 function activateFromHand(card) {
+  const isHeld = isHoldingAbilities; // see abilities.js
   const choices = readHandAbilities(card).map((ability) => ({
     label: describeAbility(card, ability),
-    run: () => activateAbility(card, ability),
+    run: () => activateAbility(card, { ...ability, isHeld }),
   }));
   cancelUntaps = false;
   // Doesn't name the card, as opponents can see this.

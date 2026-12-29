@@ -252,13 +252,14 @@ const HAPPENS_LATER = /\b(?:when|whenever|at the beginning of|the next time|woul
 const BEFORE_DRAWING = /\b(?:discards?|shuffles?|scry|surveil|look at|reveals?|library|hands?|mills?)\b/i;
 const DRAW_PHRASE = /\b(draws?) (up to )?(?:(\w+|that many) )?(?:additional )?cards?\b((?: for each| equal to|,? where X is) [^.,;]+)?/gi;
 
-// The spell's text as { sentence, isMode, isCost }, with X filled in and without parts
+// The spell's text as { sentence, line, isMode, isCost }, with X filled in and without parts
 // that need a kicker that wasn't paid.
 function spellSentences(card, face) {
   const knowsX = face.manaCost.includes('{X}') && card.castX !== null && !/\bwhere X is\b/i.test(face.text);
   return spellLines(face.text).flatMap(({ line }) => applyCastConditions(line, card).split(/(?<=\.)\s+/)
     .filter(Boolean).map((sentence) => ({
       sentence: knowsX ? sentence.replace(/\b(draws?|untap|up to) X\b/gi, `$1 ${card.castX}`) : sentence,
+      line: knowsX ? line.replace(/\b(top|scry|surveil) X\b/gi, `$1 ${card.castX}`) : line,
       isMode: /^(?:\u2022|\+)/.test(line),
       isCost: /^as an additional cost\b/i.test(line),
     })));
@@ -318,12 +319,23 @@ function spellUntaps(card, { sentence, isMode }) {
   });
 }
 
-// Does what an instant or sorcery says, in order: searching, untapping and drawing.
+// Looking at the top of your library, like Ponder. It asks first if it's a choice.
+function spellLook(card, { line, isMode }) {
+  const run = () => {
+    if (handWindow) startLook(card, line, readLookRule(line, card)); // see look.js
+    else announce('Open the hand window first');
+  };
+  return isMode ? () => showPrompt(card, `${card.name}: ${shorten(line, 160)}`, [{ label: 'Look', run }]) : run;
+}
+
+// Does what an instant or sorcery says, in order: searching, looking, untapping, drawing, counters,
+// tokens and returning cards from the graveyard.
 function useSpellText(card, face) {
   const styles = spellLines(face.text).map(({ line }) => searchStyle(line));
   let style = ['open', 'ask'].find((one) => styles.includes(one)); // null once it's in the list
   let actions = [];
   let earlier = '';
+  let lookedFor = null; // the last line that looked, as it covers all of its sentences
   for (const entry of spellSentences(card, face)) {
     const { sentence, isCost } = entry;
     if (style && searchStyle(sentence) === style) {
@@ -332,6 +344,10 @@ function useSpellText(card, face) {
       style = null;
     }
     if (!isCost && !HAPPENS_LATER.test(sentence)) {
+      if (entry.line !== lookedFor && /\blook at the top\b|\bscry\b|\bsurveil\b/i.test(sentence) && readLookRule(entry.line, card)) {
+        lookedFor = entry.line;
+        actions.push({ run: spellLook(card, entry) });
+      }
       const draws = spellDraws(card, entry, earlier);
       // "If this spell was kicked, draw three cards instead" replaces the draw before it.
       if (draws.some(({ isInstead }) => isInstead)) actions = actions.filter(({ isDraw }) => !isDraw);
@@ -339,6 +355,8 @@ function useSpellText(card, face) {
       const isDrawFirst = sentence.search(/\bdraws?\b/i) < sentence.search(/\buntap\b/i);
       const drawActions = draws.map(({ run }) => ({ isDraw: true, run }));
       actions.push(...(isDrawFirst ? [...drawActions, ...untaps] : [...untaps, ...drawActions]));
+      const isUnsure = entry.isMode && !/^(?:\u2022|\+)/.test(sentence); // a mode's later sentences
+      actions.push(...readOtherEffects(isUnsure ? `\u2022 ${sentence}` : sentence, card)); // see enter.js
     }
     earlier += ` ${sentence}`;
   }

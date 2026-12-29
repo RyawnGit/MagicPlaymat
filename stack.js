@@ -1,6 +1,6 @@
 // The stack: a list of spells, triggers and abilities waiting to resolve, shown on the
 // playmat. Your own spells and triggers are added by themselves when casting triggers
-// something, or several things trigger at once. They're ordered and resolved on the
+// something, or several things trigger at once, and abilities used while holding H. They're ordered and resolved on the
 // playmat, and do what they say then (see triggers.js). Anything else is added by hand from
 // a panel in the hand window, and only keeps track of the order.
 // Uses functions from app.js, deck.js, enter.js and inspect.js.
@@ -313,7 +313,7 @@ function setUpStack(find) {
       row.append(label, up, remove);
       return row;
     }));
-    if (!stack.length) find('stack-items').textContent = 'Nothing yet. Add the first spell first.';
+    if (!stack.length) find('stack-items').textContent = 'Nothing yet. Add the first spell first, or hold H while using an ability.';
   }
 
   updateStackPanel = () => {

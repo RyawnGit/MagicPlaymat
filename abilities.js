@@ -43,6 +43,7 @@ function readUntappedAbilities(text, card) {
     const [, cost, effect] = match;
     const loyalty = LOYALTY_COST.test(cost) ? cost : null;
     if (!(loyalty || COST_START.test(cost)) || /\{[TQ]\}|\bthis card\b/i.test(cost)
+      || /\bonto the battlefield from the command zone\b/i.test(effect) // Derevi's
       || /\bthis card from your (?:graveyard|hand)\b/i.test(effect)) return [];
     const added = effect.match(/^add ([^.]*)/i);
     const restriction = readRestriction(effect);
@@ -65,8 +66,7 @@ function readUntappedAbilities(text, card) {
 const COST_CHANGE = /^(?:(?:activated )?abilities(?: you activate)?(?: of (.+?))?( that aren't mana abilities)?|(enchanted \w+)'s activated abilities|(equip) abilities you activate( of other equipment)?) cost \{(\d+|X)\} (less|more) to activate( unless they're mana abilities|, where X is [^.]+)?\.?$/i;
 
 function costChangesFrom(source) {
-  // The app doesn't know a Class's level.
-  if (/\bClass\b/.test(currentFace(source)?.typeLine)) return [];
+  if (isClass(source) && !source.classLevel) return []; // another player's, so its level isn't known
   const keepsOne = linesOf(source).some((line) => /can't reduce the mana in that cost to less than one mana/i.test(line));
   return sentencesOf(source).flatMap((sentence) => {
     const match = sentence.match(COST_CHANGE);
@@ -314,12 +314,62 @@ function loyaltyChange(ability) {
   return Number(ability.loyalty.replace('\u2212', '-'));
 }
 
-function activateAbility(card, fullAbility) {
+// Gains a Class level, and anything that happens when it does.
+function becomeLevel(card, level) {
+  card.classLevel = level;
+  updateBonuses(); // shows it
+  updateAnyColor();
+  for (const line of linesOf(card)) {
+    const match = line.match(/^when this class becomes level (\d+), (.+)$/i);
+    if (match && Number(match[1]) === level) {
+      queueTrigger(card, match[2], () => useTriggerText(card, match[2], [], shownName(card)));
+    }
+  }
+}
+
+// Puts on or removes the counters that are part of a cost, like Devoted Druid's or Wishclaw
+// Talisman's. Returns the other costs.
+const COUNTER_COST = /^put (an?|one|two|three|four|five) (\S+) counters? on (.+)$/i;
+const REMOVE_COST = /^remove (an?|one|two|three|four|five) (\S+) counters? from (.+)$/i;
+
+function payCounterCosts(card, otherCosts) {
+  return otherCosts.split(', ').filter((cost) => {
+    const removed = cost.match(REMOVE_COST);
+    const match = removed ?? cost.match(COUNTER_COST);
+    const name = match?.[2].toLowerCase();
+    if (!match || !COUNTER_NAMES.includes(name) || !isAboutItself(match[3], shownName(card))) return true;
+    const { amount } = readAmount(match[1], '', card);
+    if (!removed) putCounters(card, name, amount, { isCost: true });
+    else if (counterCount(card, name) < amount || !isOnBattlefield(card)) return true;
+    else changeCounters(card, name, -amount);
+    return false;
+  }).join(', ');
+}
+
+// While H is held, abilities go on the stack instead of happening straight away.
+let isHoldingAbilities = false;
+
+function watchHoldKey(win) {
+  const setHolding = (isHeld) => (e) => {
+    if (e.key.toLowerCase() !== 'h') return;
+    isHoldingAbilities = isHeld && !e.ctrlKey && !e.altKey && !e.metaKey && !e.target.matches?.('input, select, textarea');
+  };
+  win.addEventListener('keydown', setHolding(true));
+  win.addEventListener('keyup', setHolding(false));
+  win.addEventListener('blur', () => { isHoldingAbilities = false; });
+}
+
+watchHoldKey(window);
+
+// isHeld puts it on the stack once its costs are paid. H can be let go after starting it.
+function activateAbility(card, startedAbility) {
+  const fullAbility = { ...startedAbility, isHeld: startedAbility.isHeld || isHoldingAbilities };
   if (fullAbility.loyalty && !canUseLoyalty(card, fullAbility)) return;
   const usesLibrary = readLookRule(fullAbility.text, card) || readDrawRule(fullAbility.text, card);
   if (usesLibrary && (!handWindow || look || search || shuffling)) {
     announce(handWindow ? 'Finish with the library first' : 'Open the hand window first');
     if (cancelUntaps) {
+      tapUndone(card);
       card.tapped = false;
       render(card);
     }
@@ -335,40 +385,70 @@ function activateAbility(card, fullAbility) {
       const before = counterCount(card, 'loyalty');
       if (ability.loyalty) {
         card.loyaltyUses += 1;
-        changeCounters(card, 'loyalty', withExtraCounters(card, 'loyalty', loyaltyChange(ability), true));
+        changeCounters(card, 'loyalty', withExtraCounters(card, 'loyalty', loyaltyChange(ability), { isCost: true }));
       }
+      const level = Number(ability.text.match(/^Level (\d+)$/)?.[1]);
+      const otherCosts = payCounterCosts(card, ability.otherCosts);
       const change = ability.loyalty && `${ability.loyalty} (loyalty ${before} \u2192 ${counterCount(card, 'loyalty')})`;
-      const message = `${card.name}: ${change || ability.keyword || 'ability'} activated${paid ? `, paid ${paid}` : ''}`
+      // Mana abilities never use the stack, and ninjutsu's card is already in play by now.
+      const isHeld = ability.isHeld && !ability.isMana && ability.fromHand !== 'play';
+      const message = `${card.name}: ${level ? `level ${level}` : `${change || ability.keyword || 'ability'} activated`}${paid ? `, paid ${paid}` : ''}`
         + (ability.sacrifice ? ', sacrificed' : '')
         + (ability.fromHand ? `, ${HAND_RESULTS[ability.fromHand]}` : '')
-        + (BLINKS_ITSELF.test(ability.text) && !card.token ? ', exiled and returned' : '')
-        + (ability.otherCosts ? `. Also: ${ability.otherCosts}` : '');
+        + (BLINKS_ITSELF.test(ability.text) && !card.token && !isHeld ? ', exiled and returned' : '')
+        + (isHeld ? ', on the stack' : '')
+        + (otherCosts ? `. Also: ${otherCosts}` : '');
       announce(message);
-      if (ability.loyalty) { // done like an enter ability, with a reminder of anything the app can't do
-        if (!ability.isMana) useTriggerText(card, ability.text, ability.modes, shownName(card));
-        else if (/\.\s+\S/.test(ability.text)) showReminder(card, ability.text);
-        return;
-      }
-      const untapRule = readUntapRule(ability.text, card);
-      if (untapRule) useUntapRule(card, untapRule);
-      const lookRule = readLookRule(ability.text, card);
-      const drawRule = readDrawRule(ability.text, card);
-      if (isExileAbility(card, ability.text)) askWhatToExile(card); // see exiled.js
-      else if (lookRule) startLook(card, ability.text, lookRule);
-      else if (BLINKS_ITSELF.test(ability.text)) blinkCard(card);
-      else if (readSearchRule(ability.text)) searchWith(card, ability.text);
-      else if (drawRule) offerDraw(card, drawRule, `${message}. Drew`);
-      offerDamage(card, ability.text); // see triggers.js
+      const resolve = () => resolveAbility(card, ability, level, isHeld ? `${card.name}: drew` : `${message}. Drew`);
+      // see stack.js and triggers.js
+      const wait = (text, run) => addWaiting([{ ...stackItem(card, shownName(card), 'Ability'), text, run }], false);
+      const blink = isHeld && readBlink(ability.text, card); // chosen now, like Emiel's, see soulbond.js
+      if (blink) whenFree(card, () => blink.ask((other) => wait(`${ability.text} Chosen: ${other.name}.`, () => blink.blink(other))));
+      else if (isHeld) wait(ability.text, resolve);
+      else resolve();
     };
     if (ability.isMana) chooseMana(card, `${card.name}: which mana?`, ability.options, null, finish);
     else finish({});
   });
 }
 
+// Does what an ability says, once it's paid for. drawMessage starts the announcement.
+function resolveAbility(card, ability, level, drawMessage) {
+  if (level) {
+    becomeLevel(card, level);
+    return;
+  }
+  startTurnEffect(card, ability.text); // see counters.js
+  if (ability.loyalty) { // done like an enter ability, with a reminder of anything the app can't do
+    if (!ability.isMana) useTriggerText(card, ability.text, ability.modes, shownName(card));
+    else if (/\.\s+\S/.test(ability.text)) showReminder(card, ability.text);
+    return;
+  }
+  const untapRule = readUntapRule(ability.text, card);
+  if (untapRule) useUntapRule(card, untapRule);
+  const text = ability.x === undefined || /\bwhere X is\b/i.test(ability.text) ? ability.text
+    : ability.text.replace(/(?<!\{)\bX\b/g, ability.x);
+  const others = readOtherEffects(text, card); // see enter.js
+  // The One Ring gets its counter first, then draws a card for each.
+  const drawEach = /^put [^.]*, then draw [^.]*\bfor each\b/i.test(text) ? readDraw(text, card) : null;
+  if (drawEach) others.push(drawEach);
+  const lookRule = readLookRule(ability.text, card);
+  const drawRule = drawEach ? null : readDrawRule(ability.text, card);
+  if (isExileAbility(card, ability.text)) askWhatToExile(card); // see exiled.js
+  else if ((lookRule || drawRule) && !handWindow) announce('Open the hand window first');
+  else if (lookRule) startLook(card, ability.text, lookRule);
+  else if (BLINKS_ITSELF.test(ability.text)) blinkCard(card);
+  else if (readSearchRule(ability.text)) searchWith(card, ability.text, ability.x);
+  else if (drawRule) offerDraw(card, drawRule, drawMessage);
+  others.forEach(({ run }) => whenFree(card, run));
+  offerDamage(card, ability.text); // see triggers.js
+}
+
 // For the A key: uses the card's ability, tapping it if that's part of the cost.
 // With more than one, asks which.
 function activateSelected(card) {
   const { board, text, options, abilities } = readTappedCard(card);
+  const isHeld = isHoldingAbilities; // in case H is let go before choosing
   const tapAnd = (run) => () => {
     if (card.tapped) {
       announce(`${card.name} is already tapped`);
@@ -379,6 +459,7 @@ function activateSelected(card) {
     render(card);
     arrangeAttached(card);
     cancelUntaps = true;
+    cardTapped(card); // see counters.js
     run();
   };
 
@@ -386,13 +467,13 @@ function activateSelected(card) {
     ...(options.length ? [{ label: 'Tap for mana', run: tapAnd(() => addCardMana(card, options, board.sources)) }] : []),
     ...abilities.map((ability) => ({
       label: `Tap, ${describeAbility(card, ability)}`,
-      run: tapAnd(() => activateAbility(card, ability)),
+      run: tapAnd(() => activateAbility(card, { ...ability, isHeld })),
     })),
     ...readUntappedAbilities(text, card).map((ability) => ({
       label: describeAbility(card, ability),
       run: () => {
         cancelUntaps = false;
-        activateAbility(card, ability);
+        activateAbility(card, { ...ability, isHeld });
       },
     })),
   ];

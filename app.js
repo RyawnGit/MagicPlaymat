@@ -402,6 +402,7 @@ function showPrompt(card, question, choices, startAmount = null) {
     createButton('Cancel', () => {
       closePrompt();
       if (!cancelUntaps) return;
+      tapUndone(card);
       card.tapped = false;
       render(card);
     })
@@ -499,7 +500,11 @@ function addCardMana(card, options, sources, justTap = null) {
         if (restriction) floatMana(card, produced, restriction);
         showManaNotes(card, notes);
         if (sacrifice) sacrificeCard(card);
-        if (otherCosts) announce(`${card.name}: tapped for mana. Also: ${otherCosts}`);
+        const leftToPay = payCounterCosts(card, otherCosts || '');
+        if (leftToPay) announce(`${card.name}: tapped for mana. Also: ${leftToPay}`);
+        // Like Peat Bog
+        const needed = currentFace(card)?.text.match(/\bif there are no (\S+) counters on this \w+, sacrifice it\b/i)?.[1];
+        if (needed && isOnBattlefield(card) && !counterCount(card, needed)) sacrificeCard(card);
       });
     });
   });
@@ -553,8 +558,9 @@ function sacrificeCard(card) {
 // Opens the library search in the hand window, with this card as the reason.
 // The card can already be in the graveyard. abilityText is for an ability that may be from
 // another card, like Marvin's.
-let abilitySearch = null; // while the panel opens: { card, text }
-async function searchWith(card, abilityText = '') {
+// x is what was paid for X in the ability.
+let abilitySearch = null; // while the panel opens: { card, text, x, sacrificed }
+async function searchWith(card, abilityText = '', x = undefined, sacrificed = null) {
   while (shuffling) await new Promise((resolve) => setTimeout(resolve, 100));
   if (cards.includes(card)) selectCard(card);
   if (!handWindow) {
@@ -565,9 +571,19 @@ async function searchWith(card, abilityText = '') {
     announce(look ? 'Finish with the library first' : 'The library is empty');
     return;
   }
+  // Eldritch Evolution's limit depends on what was sacrificed.
+  const what = (abilityText || card.data.text).match(/\bsearch\b[^.]*\bthe sacrificed (\w+)'s mana value/i)?.[1];
+  if (what && sacrificed === null) {
+    const last = cards.filter((other) => other.pile === 'graveyard' && other !== card && typesOf(other.data).includes(what))
+      .sort((a, b) => b.z - a.z)[0];
+    cancelUntaps = false;
+    showPrompt(card, `${card.name}: what was the sacrificed ${what}'s mana value?`,
+      [{ label: 'Search', run: (value) => searchWith(card, abilityText, x, value) }], last?.data.manaValue ?? 1);
+    return;
+  }
   // Another open panel, like World effects, would cover the search.
   handWindow.document.querySelectorAll('.panel').forEach((panel) => { panel.hidden = true; });
-  abilitySearch = { card, text: abilityText };
+  abilitySearch = { card, text: abilityText, ...(x === undefined ? {} : { x }), sacrificed };
   openSearchPanel();
   abilitySearch = null;
   handWindow.focus(); // so a card name can be typed straight away
@@ -598,6 +614,8 @@ function useTappedCard(card) {
   const { board, typeLine, options, abilities } = readTappedCard(card);
   const { sources } = board;
 
+  // Holding H is for using an ability, so it isn't asked about attacking or mana.
+  const isHeld = isHoldingAbilities && abilities.length > 0; // see abilities.js
   const isCreature = /\bCreature\b/.test(typeLine);
   const canSacrifice = [...options, ...abilities].some((ability) => ability.sacrifice);
   const hasCost = abilities.some((ability) => ability.manaCost.length);
@@ -609,7 +627,7 @@ function useTappedCard(card) {
   // Like Arbor Elf, Agatha's Soul Cauldron, or a pinger with Curiosity
   const canChoose = abilities.some(({ text }) => readUntapRule(text, card) || isExileAbility(card, text)
     || hasDamageTriggers(card, text));
-  if (!options.length && !canSacrifice && !hasCost && !canChoose) {
+  if (!isHeld && !options.length && !canSacrifice && !hasCost && !canChoose) {
     if (abilities.length && /\bLand\b/.test(typeLine)) {
       activateAbility(card, { ...abilities[0], text: abilities.map((ability) => ability.text).join('\n') });
     }
@@ -625,17 +643,17 @@ function useTappedCard(card) {
     const cost = abilityCostLabel(card, ability);
     return {
       label: (abilities.length === 1 ? 'Activate ability' : summary) + (cost ? ` (${cost})` : ''),
-      run: () => activateAbility(card, ability),
+      run: () => activateAbility(card, { ...ability, isHeld }),
     };
   });
-  if (options.length) {
+  if (options.length && !isHeld) {
     choices.unshift({
       label: options.every((option) => option.sacrifice) ? 'Mana (sacrifice)' : 'Mana',
       run: () => addCardMana(card, options, sources),
     });
   }
-  if (justTap) choices.push(justTap);
-  if (canChoose && choices.length === 1) {
+  if (justTap && !isHeld) choices.push(justTap);
+  if ((canChoose || isHeld) && choices.length === 1) {
     choices[0].run();
     return;
   }
@@ -903,8 +921,10 @@ function toggleTapped(card) {
   settle(card);
   render(card);
   arrangeAttached(card);
-  if (card.tapped) useTappedCard(card);
-  else closePrompt(card);
+  if (card.tapped) {
+    cardTapped(card); // see counters.js
+    useTappedCard(card);
+  } else closePrompt(card);
 }
 
 // Turns a card over: narrow it to nothing, swap sides, widen it again.
@@ -960,6 +980,7 @@ function dropCard(card, target) {
   closeCounterMenu(card);
   const pile = findPile(card, target);
   if (pile === 'library' && !canDropOn(card, pile)) return;
+  if (pile === 'graveyard') triggerModular(card); // see counters.js
   if (card.given && !pile && target.zone === 'playmat') announce(`Took back ${card.name}`);
   card.given = false;
   detach(card); // dragging an Aura away takes it off its card
@@ -1176,6 +1197,7 @@ function createCard(data, zone, x, y, options = {}) {
     pairedWith: null, // the other creature, with soulbond
     exiledWith: null, // the card that exiled it, like Agatha's Soul Cauldron
     counters: {}, // like { '+1/+1': 2 }
+    classLevel: 1, // only used by Classes
     loyaltyUses: 0, // how many loyalty abilities it has used since Next turn
     earthbent: false, // a land that earthbend made a creature
     typeLineNow: null, // its types when last tapped, counting effects like Yavimaya
@@ -1311,17 +1333,50 @@ function finishSearch() {
   else announce('Search finished, no shuffle');
 }
 
+// Mana value limits that depend on the game, like "mana value X or less", with the number
+// filled in. x is what was paid, and sacrificed is the mana value of what was sacrificed.
+function fillInLimits(card, text = '', { x = card.castX, sacrificed = null } = {}) {
+  const count = (formula) => {
+    const counters = formula.match(/^the number of (\S+) counters on (.+)$/i);
+    if (counters && isAboutItself(counters[2], card.name)) return counterCount(card, counters[1]);
+    const counted = countAmount(`equal to ${formula}`, card, null, currentBoard());
+    return counted && !counted.isGuess ? counted.amount : null;
+  };
+  const orLess = (limit, words) => (limit === null ? words : `mana value ${limit} or less`);
+  let filled = text;
+  // Demonic Counsel finds any card with delirium, and only a Demon without it.
+  if (cardTypesInGraveyard() < 4) filled = filled.replace(/^Delirium \u2014 If there are four or more[^\n]*\binstead search[^\n]*$/gim, '');
+  filled = filled
+    // Sisay finds cards "with mana value less than Sisay's power".
+    .replace(/\bmana value less than ([^.,]+?)'s power\b/gi, (words, whose) => {
+      const power = isAboutItself(whose, card.name) ? statNow(card, 'power') : null;
+      return orLess(power > 0 ? power - 1 : null, words);
+    })
+    .replace(/\bmana value X or less, where X is (\d+) plus the sacrificed \w+'s mana value/gi,
+      (words, more) => orLess(sacrificed === null ? null : Number(more) + sacrificed, words))
+    .replace(/\bmana value equal to (\d+) plus the sacrificed \w+'s mana value/gi,
+      (words, more) => (sacrificed === null ? words : `mana value ${Number(more) + sacrificed}`))
+    .replace(/\bmana value less than or equal to ((?:the number of|your devotion to) [^,.]+)/gi, (words, formula) => orLess(count(formula), words))
+    .replace(/\bmana value equal to (the number of \S+ counters on [^,.]+)/gi, (words, formula) => `mana value ${count(formula)}`)
+    .replace(/\bthe same mana value as this card\b/gi, `mana value ${card.data.manaValue}`);
+  return x === null || x === undefined ? filled : filled.replace(/\bmana value X\b(?! or less, where)/g, `mana value ${x}`);
+}
+
+function cardTypesInGraveyard() {
+  const types = cards.filter((card) => card.pile === 'graveyard' && card.data.typeLine).flatMap((card) => typesOf(card.data));
+  return new Set(types.filter((type) => CARD_TYPES.includes(type) && !['basic', 'legendary', 'snow'].includes(type))).size;
+}
+
 // Cards that could be the reason for a search: the selected card first, even if
 // its text doesn't mention searching, then others that search the library, most
 // recently moved first.
 function findSearchSources() {
-  // Sisay finds cards "with mana value less than Sisay's power".
-  const textWithPower = (card, text = '') => text.replace(/\bmana value less than ([^.,]+?)'s power\b/gi, (words, whose) => {
-    const power = isAboutItself(whose, card.name) ? statNow(card, 'power') : null;
-    return power > 0 ? `mana value ${power - 1} or less` : words;
-  });
-  const ruleOf = (card) => readSearchRule(textWithPower(card, card.data.text))
-    || (card === abilitySearch?.card ? readSearchRule(textWithPower(card, abilitySearch.text)) : null);
+  // The ability being used comes first, as a card can search in more than one way.
+  const ruleOf = (card) => {
+    const ability = card === abilitySearch?.card ? abilitySearch : null;
+    return (ability && readSearchRule(fillInLimits(card, ability.text, ability)))
+      || readSearchRule(fillInLimits(card, card.data.text, ability ?? {}));
+  };
   return cards
     .filter(canSelect)
     .map((card) => ({ card, name: card.name, rule: ruleOf(card) }))
@@ -1749,13 +1804,14 @@ function setUpSearch(find) {
     if (chosen) inspectTutored(chosen);
   }
 
-  // Lists names alphabetically, so the library's order stays unknown. Cards the
-  // source can find are highlighted and listed first.
+  // Lists names alphabetically, so the library's order stays unknown. Only has the cards
+  // that the source can find, unless a deck saved long ago lacks the details to tell.
   function showResults() {
     const query = text.value.trim();
     const matches = new Map();
+    const onlyFindable = rule?.isLimited && library.every((card) => card.typeLine !== undefined);
     for (const card of library) {
-      if (!matchesSearch(card, query)) continue;
+      if (!matchesSearch(card, query) || (onlyFindable && !rule.canFind(card))) continue;
       const match = matches.get(card.name) || {
         count: 0,
         altNames: new Set(),
@@ -1789,7 +1845,7 @@ function setUpSearch(find) {
     shuffleInput.checked = shuffleAfter;
 
     const tips = ['Card names are only shown here. Opponents see the settings above.'];
-    if (rule?.isLimited) tips.push('Highlighted cards can be found.');
+    if (rule?.isLimited) tips.push(`Only shows cards ${source.name} can find. For any card, choose Other effect.`);
     if (rule?.unclear.length) tips.push(`Check this part yourself: ${rule.unclear.join('; ')}.`);
     if (entering) {
       tips.push(`${entering === Infinity ? 'What you find' : `The first ${entering === 1 ? 'card' : `${entering} cards`} you find`} will enter the battlefield face up${entersTapped ? ', tapped' : ''}.`);
@@ -2105,6 +2161,7 @@ function openHand() {
   win.addEventListener('pagehide', handClosed);
   win.addEventListener('keydown', changePhaseWithKeys);
   win.addEventListener('keydown', activateWithKey);
+  watchHoldKey(win); // see abilities.js
   win.addEventListener('resize', () => {
     for (const card of cards) {
       if (card.zone !== 'hand' || card.drag) continue;

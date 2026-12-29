@@ -59,7 +59,7 @@ function ownBonus(card) {
 }
 
 // Shows the bonus and the size it makes on the card, over its printed size. On a
-// planeswalker, it's the loyalty instead.
+// planeswalker, it's the loyalty instead, and on a Class it's the level.
 function showBonus(card) {
   const label = card.elements.playmat?.querySelector('.card-size');
   if (!label) return;
@@ -68,6 +68,11 @@ function showBonus(card) {
   if (hasLoyalty) {
     label.hidden = false;
     label.textContent = counterCount(card, 'loyalty');
+    return;
+  }
+  if (isClass(card) && isOnBattlefield(card)) {
+    label.hidden = false;
+    label.textContent = `Level ${card.classLevel}`;
     return;
   }
   const { power, toughness } = ownBonus(card);

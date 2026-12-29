@@ -204,6 +204,7 @@ function readDrawRule(fullText, card) {
     .replace(/(?:^|(?<=\.\s))(?:when|whenever|at the beginning)\b[^.]*\.?/gi, ''); // later effects
   const match = text.match(/\b(?:draw|each player draws) (?:(\w+|that many) )?cards?\b(?! (?:step|this))/i);
   if (!match) return null;
+  if (/^ at the beginning\b/i.test(text.slice(match.index + match[0].length))) return null; // later, like Mishra's Bauble
   const word = match[1]?.toLowerCase();
   const formula = text.match(/\bwhere X is [^.]+/i)?.[0];
   let amount = NUMBER_WORDS[word] ?? (/^\d+$/.test(word) ? Number(word) : null);

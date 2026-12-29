@@ -249,8 +249,15 @@ function readKinds(words, unclear) {
 
 // Reads the words after "card": "with mana value 3 or less".
 function readCondition(words, unclear) {
-  const condition = words.replace(/\s*\band (?:put|reveal|exile)\b.*$/i, '').trim();
+  let condition = words.replace(/\s*\band (?:put|reveal|exile)\b.*$/i, '').trim();
   if (!condition) return null;
+  // Limits on all of them together are left to check, but each one has to fit too.
+  const together = condition.match(/^with different names that each have (?=mana value)|^with total (?=mana value)/i);
+  if (together) {
+    unclear.push(condition);
+    condition = condition.replace(together[0], 'with ');
+  }
+  if (/^with a mana ability$/i.test(condition)) return (card) => /: Add\b/.test(card.text);
 
   const number = condition.match(/^with (mana value|power|toughness) (\d+)(?: or (less|greater))?$/i);
   if (number) {

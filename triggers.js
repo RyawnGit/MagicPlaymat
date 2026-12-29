@@ -7,7 +7,7 @@
 const ENTERS_TRIGGER = /^(?:[^".]*? \u2014 )?when(?:ever|(?= (?:an?|another|one or more)\b)) ([^,]+?) enters?\b([^,]*), (.+)$/i;
 // Also "When this creature enters and whenever you cast", and "Whenever you play a land or cast".
 const CAST_TRIGGER = /^(?:[^".]*? \u2014 )?(?:(?:when|at) [^,"]*? and )?whenever you (?:cast (?:or copy )?|play (?:an? [^,]*?\bland\b[^,]*? or cast )?)([^,]*?\b(?:spells?|card)\b[^,]*), (.+)$/i;
-const PLAY_TRIGGER = /^(?:[^".]*? \u2014 )?(?:(?:when|at) [^,"]*? and )?whenever you play (an? [^,]+?)(?: or cast [^,]*)?, (.+)$/i;
+const PLAY_TRIGGER = /^(?:[^".]*? \u2014 )?(?:(?:when|at) [^,"]*? and )?when(?:ever)? you play ((?:an?|another) [^,]+?)(?: or cast [^,]*)?, (.+)$/i;
 // The parts are what deals it, which kind of damage, who to, and what happens.
 const DAMAGE_TRIGGER = /^(?:[^".]*? \u2014 )?when(?:ever)? ([^,]+?) deals? (combat |noncombat )?(?:exactly \d+ |\d+ or more )?damage(?: to ([^,]+))?, (.+)$/i;
 // An ability given to another card, like Snake Umbra's. The parts are who gets it, and what.

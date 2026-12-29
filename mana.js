@@ -11,8 +11,24 @@ function currentFace(card) {
   return card.data.faces?.[card.flipped ? 1 : 0];
 }
 
+function isClass(card) {
+  return /\bClass\b/.test(currentFace(card)?.typeLine);
+}
+
+// A Class only has the lines up to its level, then the ability that gains the next one.
+// Another player's level isn't known, so theirs has every line.
+const CLASS_LEVEL = /: Level (\d+)$/;
+
 function linesOf(card) {
-  return (currentFace(card)?.text || '').split('\n');
+  const lines = (currentFace(card)?.text || '').split('\n');
+  if (!card.classLevel || !isClass(card)) return lines;
+  let level = 1;
+  return lines.filter((line) => {
+    const gained = line.match(CLASS_LEVEL);
+    if (!gained) return level <= card.classLevel;
+    level = Number(gained[1]);
+    return level === card.classLevel + 1;
+  });
 }
 
 // A land that was earthbent is also a creature.
@@ -64,6 +80,15 @@ function readManaPhrase(phrase, commanderColors) {
     choices.forEach((color) => options.push({ mana: { [color]: amount }, variable }));
   }
   return options;
+}
+
+// The colours of cards like "legendary creatures and planeswalkers", where the first word
+// is about both.
+function colorsAmong(subject, source, board) {
+  const shared = subject.match(/^legendary /i)?.[0] ?? '';
+  const kinds = subject.replace(shared, '').split(/ and /).map((kind) => shared + kind);
+  return board.inPlay.filter((card) => kinds.some((kind) => isIncluded(card, kind, source)))
+    .flatMap((card) => card.data.colors || []);
 }
 
 // Whether paying this cost sacrifices the card itself, not some other card.
@@ -130,6 +155,8 @@ function readTapAbilities(text, card, commanderColors, colorsInPlay, board) {
     const sacrifice = sacrificesItself(cost, card.name);
     const { manaCost, otherCosts } = readCost(cost, card.name);
     const restriction = readRestriction(effect);
+    const needed = effect.match(/\badd [^.]*\. Activate only if (you control [^.]+)\./i)?.[1];
+    if (needed && meetsControl(card, needed) === false) continue; // like Mox Opal's, see enter.js
     if (/^for each color among permanents you control, add one mana of that color/i.test(effect)) {
       const mana = Object.fromEntries(colorsInPlay.map((color) => [color, 1]));
       addOption({ mana, variable: false, sacrifice, manaCost, otherCosts });
@@ -143,6 +170,9 @@ function readTapAbilities(text, card, commanderColors, colorsInPlay, board) {
       for (const { mana, variable, combination } of readManaPhrase(phrase, commanderColors)) {
         // Chrome Mox only adds the colours of the card it exiled (see exiled.js).
         if (EXILED_COLORS.test(phrase) && !isExiledColor(card, mana)) continue;
+        // Mox Amber only adds the colours of your legendary creatures and planeswalkers.
+        const among = phrase.match(/\bcolor among (.+?) you control\b/i)?.[1];
+        if (among && !colorsAmong(among, card, board).includes(Object.keys(mana)[0])) continue;
         const counted = variable && !count ? countAmount(phrase, card, Object.keys(mana)[0], board) : null;
         if (count || (counted && !counted.isGuess)) {
           const total = combineMana({}, mana, count || counted.amount);
@@ -237,7 +267,6 @@ function landTypeEffects(source) {
 // The card's types and rules text after effects like Yavimaya or Blood Moon, and with
 // any ability it has from soulbond or from cards exiled with Agatha's Soul Cauldron.
 function withLandTypes(card, sources) {
-  const face = currentFace(card);
   const effects = sources.flatMap(landTypeEffects);
   const replacing = effects.filter((effect) => effect.replaces);
   const isReplaced = (target, { subject, source }) =>
@@ -245,7 +274,7 @@ function withLandTypes(card, sources) {
     && isIncluded(target, subject, source);
 
   let typeLine = printedTypeLine(card);
-  let { text } = face;
+  let text = linesOf(card).join('\n');
   const abilitiesFor = (types) => types.map((type) => `{T}: Add {${BASIC_LAND_COLORS[type]}}.`);
   const replacement = replacing.filter((effect) => isReplaced(card, effect)).at(-1);
   if (replacement) {

@@ -79,9 +79,44 @@ function isPlaneswalker(card) {
 }
 
 // "If an effect would put one or more counters on a permanent you control, it puts twice that
-// many" (Doubling Season), or "that many plus one". The parts are what puts them, which kind,
-// on what, and how many. Ones about effects leave out costs.
-const EXTRA_COUNTERS = /^if (?:(an effect|you) would put one or more (?:(\S+) )?counters on|one or more (?:(\S+) )?counters would be put on) ([^.]+?), (?:it puts |put )?(twice that many|that many plus one)\b/i;
+// many" (Doubling Season), "that many plus one", or "minus one" (Vizier of Remedies). The parts
+// are what puts them, which kind, on what, and how many. Ones about effects leave out costs.
+const EXTRA_COUNTERS = /^if (?:(an effect|you|a modular triggered ability) would put one or more (?:(\S+) )?counters on|one or more (?:(\S+) )?counters would be put on) ([^.]+?), (?:it puts |put )?(twice that many|that many plus one|that many \S+ counters minus one)\b/i;
+
+// Ones that last until end of turn, like Prairie Dog's, as { source, line, isCancelled }.
+let turnEffects = [];
+
+function startTurnEffect(source, text) {
+  const line = text.match(/^until end of turn, (if .+)$/i)?.[1];
+  if (!line || !EXTRA_COUNTERS.test(line)) return null;
+  const effect = { source, line, isCancelled: false };
+  turnEffects.push(effect);
+  showManaNotes(source, [{ source, text: 'Extra counters until end of turn' }]);
+  return effect;
+}
+
+// For "Whenever Brad Boimler becomes tapped, until end of turn, ...".
+function cardTapped(card) {
+  card.tapEffects = [];
+  if (!isOnBattlefield(card)) return;
+  for (const line of linesOf(card)) {
+    const match = line.match(/^whenever (.+?) becomes tapped, (until end of turn, if .+)$/i);
+    if (!match || !isAboutItself(match[1], shownName(card))) continue;
+    const tap = { isCancelled: false, effect: null };
+    card.tapEffects.push(tap);
+    queueTrigger(card, match[2], () => {
+      if (!tap.isCancelled) tap.effect = startTurnEffect(card, match[2]);
+    });
+  }
+}
+
+// Cancel takes back the tap, so what it started doesn't count.
+function tapUndone(card) {
+  for (const tap of card.tapEffects || []) {
+    tap.isCancelled = true;
+    if (tap.effect) tap.effect.isCancelled = true;
+  }
+}
 
 // Whether words like "a creature or Vehicle you control" are about this card.
 function getsExtraCounters(card, subject, source) {
@@ -94,30 +129,77 @@ function getsExtraCounters(card, subject, source) {
   return fits;
 }
 
-// How many counters are really added, showing which cards added more. Adding one before
-// doubling gives the most.
-function withExtraCounters(card, name, amount, isCost = false) {
+// Effects that change how many counters are put on, as { source, match }.
+function counterChanges() {
+  const inPlay = cards.filter((source) => isOnBattlefield(source) && !source.notEntered);
+  return [
+    ...inPlay.flatMap((source) => linesOf(source).map((line) => ({ source, line }))),
+    ...turnEffects.filter(({ isCancelled }) => !isCancelled),
+  ].map(({ source, line }) => ({ source, match: line.match(EXTRA_COUNTERS) })).filter(({ match }) => match);
+}
+
+// How many counters are really added, showing which cards changed that. One less comes
+// first, for the fewest -1/-1 counters, and one more before doubling, for the most others.
+function withExtraCounters(card, name, amount, { isCost = false, isModular = false } = {}) {
   if (amount <= 0 || !isOnBattlefield(card) || !currentFace(card)) return amount;
-  const extras = cards.filter((source) => isOnBattlefield(source) && !source.notEntered
-    && !/\bClass\b/.test(currentFace(source)?.typeLine)) // its level isn't known
-    .flatMap((source) => linesOf(source).map((line) => ({ source, match: line.match(EXTRA_COUNTERS) })))
-    .filter(({ source, match }) => {
-      if (!match) return false;
-      const [, who, kind, otherKind, subject] = match;
-      const onlyKind = kind || otherKind;
-      return !(isCost && /effect/i.test(who)) && (!onlyKind || onlyKind.toLowerCase() === name)
-        && getsExtraCounters(card, subject, source);
-    })
-    .map(({ source, match }) => ({ source, doubles: /twice/i.test(match[5]) }));
-  extras.sort((a, b) => a.doubles - b.doubles);
+  const changes = counterChanges().filter(({ source, match }) => {
+    const [, who, kind, otherKind, subject] = match;
+    const onlyKind = kind || otherKind;
+    return !(isCost && /effect/i.test(who)) && !(!isModular && /modular/i.test(who))
+      && (!onlyKind || onlyKind.toLowerCase() === name) && getsExtraCounters(card, subject, source);
+  }).map(({ source, match }) => {
+    const kind = match[5].toLowerCase();
+    if (kind.startsWith('twice')) return { source, order: 2, words: '\u00d72', change: (count) => count * 2 };
+    const isLess = kind.endsWith('minus one');
+    return { source, order: isLess ? 0 : 1, words: isLess ? '1 less:' : '1 more:', change: (count) => count + (isLess ? -1 : 1) };
+  }).sort((a, b) => a.order - b.order);
   const what = name === 'loyalty' ? name : `${name} counters`;
-  showManaNotes(card, extras.map(({ source, doubles }) => ({ source, text: doubles ? `\u00d72 ${what}` : `1 more: ${what}` })));
-  return extras.reduce((total, { doubles }) => (doubles ? total * 2 : total + 1), amount);
+  let total = amount;
+  const notes = [];
+  for (const { source, words, change } of changes) {
+    if (!total) break; // none are being put on now
+    total = change(total);
+    notes.push({ source, text: `${words} ${what}` });
+  }
+  showManaNotes(card, notes);
+  return total;
 }
 
 // For counters that a card's text puts on, rather than the player by hand.
-function putCounters(card, name, amount) {
-  changeCounters(card, name, withExtraCounters(card, name, amount));
+function putCounters(card, name, amount, how) {
+  changeCounters(card, name, withExtraCounters(card, name, amount, how));
+}
+
+// ---------- Modular ----------
+
+const MODULAR = /^Modular(?: (\d+)|\u2014Sunburst)/i;
+
+// It enters with that many +1/+1 counters, or one for each colour spent on it with sunburst.
+function addModularCounters(card) {
+  for (const line of linesOf(card)) {
+    const match = line.match(MODULAR);
+    if (!match) continue;
+    whenFree(card, () => withAmount(card, 'how many colours of mana were spent on it?',
+      { amount: Number(match[1] ?? 1), isSure: Boolean(match[1]) }, (amount) => putCounters(card, '+1/+1', amount)));
+  }
+}
+
+// When it dies, its +1/+1 counters can go on an artifact creature. Runs just before it
+// leaves, while it still has them.
+function triggerModular(card) {
+  const amount = counterCount(card, '+1/+1');
+  if (!amount || !isOnBattlefield(card) || card.notEntered) return;
+  const text = `put its ${amount} +1/+1 counter${amount === 1 ? '' : 's'} on an artifact creature`;
+  linesOf(card).filter((line) => MODULAR.test(line)).forEach(() => {
+    queueTrigger(card, `Modular: ${text}`, () => {
+      const findTargets = () => cardsInPlay('artifact creature', card, true);
+      const [first] = findTargets(); // waits with this, as a token that died is gone
+      if (first) {
+        whenFree(first, () => pickCards(card, findTargets(), 1, `to ${text}`,
+          (other) => putCounters(other, '+1/+1', amount, { isModular: true })));
+      }
+    });
+  });
 }
 
 // How often a planeswalker can be used each turn: twice with Oath of Teferi.
@@ -164,6 +246,7 @@ function clearCounters(card) {
   card.counters = {};
   card.earthbent = false;
   card.loyaltyUses = 0;
+  card.classLevel = 1;
   showCounters(card);
 }
 
