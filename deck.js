@@ -207,6 +207,10 @@ function readWord(word) {
   if (lower === 'permanent') {
     return (card) => !typesOf(card).some((type) => type === 'instant' || type === 'sorcery');
   }
+  if (lower === 'historic') return (card) => typesOf(card).some((type) => ['artifact', 'legendary', 'saga'].includes(type));
+  if (lower === 'outlaw') {
+    return (card) => typesOf(card).some((type) => ['assassin', 'mercenary', 'pirate', 'rogue', 'warlock'].includes(type));
+  }
   const negated = word.match(/^non-?(.+)$/i);
   if (negated) {
     const check = readWord(negated[1]);

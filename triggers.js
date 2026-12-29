@@ -4,10 +4,12 @@
 // Uses functions from app.js, attach.js, count.js, deck.js, enter.js, mana.js, soulbond.js
 // and stack.js.
 
-const ENTERS_TRIGGER = /^(?:[^".]*? \u2014 )?whenever ([^,]+?) enters?\b([^,]*), (.+)$/i;
-const CAST_TRIGGER = /^(?:[^".]*? \u2014 )?whenever you cast (?:or copy )?([^,]*?\bspells?\b[^,]*), (.+)$/i;
+const ENTERS_TRIGGER = /^(?:[^".]*? \u2014 )?when(?:ever|(?= (?:an?|another|one or more)\b)) ([^,]+?) enters?\b([^,]*), (.+)$/i;
+// Also "When this creature enters and whenever you cast", and "Whenever you play a land or cast".
+const CAST_TRIGGER = /^(?:[^".]*? \u2014 )?(?:(?:when|at) [^,"]*? and )?whenever you (?:cast (?:or copy )?|play (?:an? [^,]*?\bland\b[^,]*? or cast )?)([^,]*?\b(?:spells?|card)\b[^,]*), (.+)$/i;
+const PLAY_TRIGGER = /^(?:[^".]*? \u2014 )?(?:(?:when|at) [^,"]*? and )?whenever you play (an? [^,]+?)(?: or cast [^,]*)?, (.+)$/i;
 // The parts are what deals it, which kind of damage, who to, and what happens.
-const DAMAGE_TRIGGER = /^(?:[^".]*? \u2014 )?when(?:ever)? ([^,]+?) deals? (combat |noncombat )?damage(?: to ([^,]+))?, (.+)$/i;
+const DAMAGE_TRIGGER = /^(?:[^".]*? \u2014 )?when(?:ever)? ([^,]+?) deals? (combat |noncombat )?(?:exactly \d+ |\d+ or more )?damage(?: to ([^,]+))?, (.+)$/i;
 // An ability given to another card, like Snake Umbra's. The parts are who gets it, and what.
 const GIVEN_TRIGGER = /([^".]*) (?:has|have)\b[^"]*"(whenever [^"]+)"/gi;
 const ONCE_EACH_TURN = /\s*\b(?:this ability triggers|do this) only once each turn\.?/i;
@@ -16,6 +18,14 @@ const HITS_PLAYERS = /\b(?:each (?:other )?|that |target |an? )(?:opponent|playe
 let opponentCount = 3; // the last answer for "each opponent"
 
 // ---------- Reading triggers ----------
+
+// Commas in a list, like "a Cat, Dog, or Hero spell", would look like the end of what
+// triggers it, so they become "or". With "noncreature, nonland", both words must fit.
+function joinLists(line) {
+  return line.replace(/^((?:[^".]*? \u2014 )?when(?:ever)? [^,"]*?\bnon[\w-]+), (?=non)/i, '$1 ')
+    .replace(/^((?:[^".]*? \u2014 )?when(?:ever)? [^,"]*?)((?:[\w'-]+, )+)(?:and\/)?or /i,
+      (whole, before, list) => before + list.replace(/, /g, ' or '));
+}
 
 function shownName(card) {
   return card.name.split(' // ')[card.flipped ? 1 : 0] ?? card.name;
@@ -57,7 +67,7 @@ function findTriggers(pattern) {
   const inPlay = cards.filter((card) => isOnBattlefield(card) && !card.notEntered && currentFace(card)
     && !stack.some((item) => item.spellCard === card));
   const given = givenTriggers(inPlay).flatMap(({ watcher, from, line, isSure }) => {
-    const match = line.match(pattern);
+    const match = joinLists(line).match(pattern);
     return match ? [{ watcher, from, line, match, modes: [], isUnsure: !isSure }] : [];
   });
   return [...given, ...inPlay.flatMap((watcher) => {
@@ -66,7 +76,7 @@ function findTriggers(pattern) {
         // A comma in the card's own name would look like the end of what triggers it.
         .replaceAll(shownName(watcher), shownName(watcher).split(',')[0]));
     return lines.flatMap((line, i) => {
-      const match = line.match(pattern);
+      const match = joinLists(line).match(pattern);
       if (!match) return [];
       const after = lines.slice(i + 1);
       const end = after.findIndex((other) => !other.startsWith('\u2022'));
@@ -76,6 +86,8 @@ function findTriggers(pattern) {
 }
 
 function readTriggerCondition(words) {
+  const color = words.match(/^that's (white|blue|black|red|green|colorless|multicolored)$/i);
+  if (color) return { fits: (target) => fitsWords(target, [color[1]], target) };
   const value = words.match(/^with mana value (\d+)(?: or (less|greater))?$/i);
   if (!value) return readGroupCondition(words); // see count.js
   const limit = Number(value[1]);
@@ -90,14 +102,15 @@ function readTriggerCondition(words) {
 // Whether a card or spell fits words like "another nontoken Elf you control" or "a
 // noncreature spell". It's null if that depends on something the app can't check.
 function fitsSubject(target, fullSubject, watcher) {
-  const subject = fullSubject.replace(/^.+? or (?=another\b)/i, ''); // "this creature or another"
+  const subject = fullSubject.replace(/^.+? or (?=another\b)/i, '') // "this creature or another"
+    .replace(/\band\/or\b/gi, 'or');
   if (/\bopponents?\b/i.test(subject)) return false; // the app can't see their cards
   const [, kind, conditionWords] = subject
     .match(/^(.*?)(?:\s+((?:with|of|that|from|using|while|during|named|each|in|under)\b.*))?$/i);
   if (/\b(?:an)?other\b/i.test(kind) && target === watcher) return false;
 
   const isPlural = /^one or more\b/i.test(kind);
-  const kinds = kind.replace(/^one or more\s+/i, '').replace(/\byou control\b|\bspells?\b|\bsources?\b/gi, '')
+  const kinds = kind.replace(/^one or more\s+/i, '').replace(/\byou control\b|\b(?:spell|source|card)s?\b/gi, '')
     .split(/\s+or\s+/).map((words) => words.replace(/^\s*(?:an?|another)\b/i, '').split(/\s+/)
       .filter((word) => word && !/^other$/i.test(word)).map((word) => (isPlural ? singular(word) : word)));
   const results = kinds.map((words) => {
@@ -184,6 +197,7 @@ function triggerOnEnter(entered) {
   if (!arrived.length) return;
   for (const trigger of findTriggers(ENTERS_TRIGGER)) {
     const { watcher, match: [, subject, rest, effect] } = trigger;
+    if (/\bthis card from your graveyard\b/i.test(effect)) continue; // only works from there
     const isShared = / or another\b/i.test(subject);
     if (isAboutItself(subject, shownName(watcher)) && !isShared) continue;
     const how = rest.trim();
@@ -205,12 +219,76 @@ function colorCount(spell) {
     && manaSymbols(spell.manaCost).some((symbol) => symbol.includes(color))).length;
 }
 
+// ---------- Which spells fit ----------
+
+let spellsThisTurn = []; // since Next turn, as { card, spell }
+
+const ORDINALS = ['first', 'second', 'third', 'fourth', 'fifth'];
+
+// Whether what's being cast targets something, like "this creature" or "a creature you
+// control". Only an Aura's target is known, once it's attached. It's null if it's unclear.
+function fitsTarget(card, spell, words, watcher) {
+  const { typeLine, text } = spell.data.faces[0];
+  const isAura = /\bAura\b/.test(typeLine);
+  if (!isAura && !(isInstantOrSorcery(spell.data.faces[0]) && /\btargets?\b/i.test(text))) return false;
+  if (!isAura || !card.attachedTo) return null;
+  const target = words.replace(/^only (?:a single )?/i, '');
+  if (isAboutItself(target, shownName(watcher))) return card.attachedTo === watcher;
+  return fitsSubject(card.attachedTo, target, watcher);
+}
+
+// Like fitsSubject, with conditions about how it was cast. The app only casts from the hand
+// and the command zone.
+function fitsCast(card, spell, subject, watcher) {
+  if (/\byou don't own\b|\bfrom (?:exile|(?:your|a) graveyard)$/i.test(subject)) return false;
+  const isFromHand = card.castFrom !== 'command';
+  if (/ from your hand$/i.test(subject) && !isFromHand) return false;
+  if (/ from anywhere other than your hand$/i.test(subject) && isFromHand) return false;
+  if (/ with \{X\} in its mana cost\b/i.test(subject) && !spell.manaCost?.includes('{X}')) return false;
+  if (/\bkicked\b/i.test(subject) && !timesKicked(card)) return false;
+  const whose = subject.match(/ during [^,]+$/i)?.[0] ?? ''; // the app doesn't know whose turn it is
+  const left = subject.replace(whose, '').replace(/ from (?:your hand|anywhere other than your hand)$/i, '')
+    .replace(/ with \{X\} in its mana cost\b/i, '').replace(/\bkicked /i, '');
+  const [, kind, targets] = left.match(/^(.*?)(?: that targets (.+))?$/i);
+  const fits = fitsSubject(spell, kind, watcher);
+  const fitsIt = targets ? fitsTarget(card, spell, targets, watcher) : true;
+  if (fits === false || fitsIt === false) return false;
+  return whose ? null : fits && fitsIt;
+}
+
+// "Your second spell each turn" counts the ones since Next turn. After that many it's null,
+// as the app doesn't know when another player's turn starts.
+function fitsCastCount(card, spell, subject, watcher) {
+  const match = subject.match(/^your (first|second|third|fourth|fifth) (.+?) (?:each|this) turn$/i);
+  if (!match) return fitsCast(card, spell, subject, watcher);
+  const words = `a ${match[2]}`;
+  const fits = fitsCast(card, spell, words, watcher);
+  if (fits === false) return false;
+  const count = spellsThisTurn.filter((cast) => fitsCast(cast.card, cast.spell, words, watcher) !== false).length;
+  const wanted = ORDINALS.indexOf(match[1].toLowerCase()) + 1;
+  if (count < wanted) return false;
+  return count === wanted ? fits : null;
+}
+
+// Runs when a land is played from the hand. Other cards that enter from there are cast.
+function triggerOnPlay(card) {
+  for (const trigger of findTriggers(PLAY_TRIGGER)) {
+    const { watcher, match: [, subject, effect] } = trigger;
+    if (watcher === card) continue;
+    // In "play a land or cast a spell from exile", both are from there.
+    const from = trigger.match[0].match(/ or cast [^,]*?( from [^,]+), /i)?.[1] ?? '';
+    const fits = fitsCast(card, card, subject + from, watcher);
+    if (fits !== false) startTrigger(trigger, effect, watcher, Boolean(fits));
+  }
+}
+
 // Runs once a spell has been paid for, before it resolves.
 function triggerOnCast(card, spell) {
+  spellsThisTurn.push({ card, spell });
   for (const trigger of findTriggers(CAST_TRIGGER)) {
     const { watcher, match: [, subject, effect] } = trigger;
     if (watcher === card) continue;
-    const fits = fitsSubject(spell, subject, watcher);
+    const fits = fitsCastCount(card, spell, subject, watcher);
     if (fits === false) continue;
     let text = applyCastConditions(effect, card);
     // Like Crystal, Inhuman Princess
@@ -280,10 +358,19 @@ function isForEachOpponent({ match }) {
   return /^an? /i.test(match[3] ?? '');
 }
 
+// Whether it was enough, like "5 or more damage". It's null if the app doesn't know.
+function isEnoughDamage({ line }, amount) {
+  const [, exact, least] = line.match(/\bdeals? (?:combat |noncombat )?(?:exactly (\d+)|(\d+) or more) damage\b/i) || [];
+  if (!exact && !least) return true;
+  if (amount === null) return null;
+  return exact ? amount === Number(exact) : amount >= Number(least);
+}
+
 // The app can't see the other players, so it asks how many were hit, which is how many
 // triggers go on the stack.
 function askAboutDamage(source, amount, isCombat, isAll) {
-  const triggers = damageTriggers(source, isCombat);
+  const findThem = () => damageTriggers(source, isCombat).filter((trigger) => isEnoughDamage(trigger, amount) !== false);
+  const triggers = findThem();
   if (!triggers.length) return;
   const names = [...new Set(triggers.filter(isForEachOpponent).map(({ from }) => shownName(from)))];
   const question = names.length
@@ -294,7 +381,7 @@ function askAboutDamage(source, amount, isCombat, isAll) {
     run: (hit) => {
       if (!hit) return;
       if (isAll) opponentCount = hit;
-      damageTriggers(source, isCombat).forEach((trigger) => useDamageTrigger(trigger, source, amount, hit));
+      findThem().forEach((trigger) => useDamageTrigger(trigger, source, amount, hit));
       placeTriggers(null, true);
     },
   }], isAll ? opponentCount : 1));
@@ -305,7 +392,7 @@ function useDamageTrigger(trigger, source, amount, hit) {
   const times = isForEachOpponent(trigger) ? hit : 1;
   const dealt = amount === null || times > 1 ? amount : amount * hit;
   const text = dealt === null ? effect : effect.replace(/\bthat (?:many|much)\b/gi, dealt);
-  for (let i = 0; i < times; i++) startTrigger(trigger, text, source, trigger.isSure);
+  for (let i = 0; i < times; i++) startTrigger(trigger, text, source, trigger.isSure && isEnoughDamage(trigger, amount) === true);
 }
 
 // For the T menu, as the app doesn't follow combat.

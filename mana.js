@@ -266,7 +266,7 @@ function withLandTypes(card, sources) {
 
 // Abilities given to other cards, like Cryptolith Rite's
 // 'Creatures you control have "{T}: Add one mana of any color."'
-const GRANTED_ABILITY = /([^".\u2014\n]*?)(?: you control)? (?:have|has|gain|gains) "([^"]*\{T\}[^"]*)"/g;
+const GRANTED_ABILITY = /([^".\u2014\n]*?)(?: you control)? (?:have|has|gain|gains) (?:[\w, ]+ and )?"([^"]*\{T\}[^"]*)"/g;
 
 function grantsFrom(source) {
   return linesOf(source)

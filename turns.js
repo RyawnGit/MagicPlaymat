@@ -41,6 +41,7 @@ function updateTurn() {
 
 function resetTurns() {
   turn = 0;
+  spellsThisTurn = []; // see triggers.js
   phase = 0;
   phaseHistory = [];
 }
@@ -180,6 +181,7 @@ function emptyMana(isTurnOver) {
 function nextTurn() {
   const messages = leavePhase(true);
   turn += 1;
+  spellsThisTurn = [];
   phase = 0;
 
   const before = phaseHistory.at(-1);

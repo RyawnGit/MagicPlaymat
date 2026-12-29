@@ -1096,6 +1096,7 @@ function addElement(card, zone) {
     if (!cards.includes(card) || !isOnBattlefield(card)) return;
     if (card.notEntered && !wasMoved) return; // only clicked
     const wasCast = canCast && castCard(card, isCommander);
+    if (canCast && !wasCast && /\bLand\b/.test(currentFace(card)?.typeLine)) triggerOnPlay(card); // see triggers.js
     if (!wasInPlay) cardsEntered([card], wasCast);
   });
 
@@ -1790,6 +1791,10 @@ function setUpSearch(find) {
     text.value = ''; // ready for the next card
     showResults();
     text.focus();
+  });
+  // Double-clicking a name does the same. The empty space under them doesn't count.
+  results.addEventListener('dblclick', (e) => {
+    if (e.target.closest('option')) tutorButton.click();
   });
   find('finish-search').addEventListener('click', finishSearch);
 }
