@@ -1393,12 +1393,16 @@ function moveOldSave() {
 }
 
 // Clears both windows and lays out this deck, ready for Start game.
+let gameDeck = null; // the deck being played, for Restart game
 function setUpGame(deck) {
+  gameDeck = deck;
   closeSearch();
   closeLook();
   stopPicking();
   inspect(null);
+  resolvingAll = false;
   setStack([]);
+  [...reminders.values()].forEach(({ note }) => note.click()); // closes them
   cards.forEach(removeCard);
   topCard = null;
   gameStarted = false;
@@ -1428,6 +1432,14 @@ function startGame() {
   if (!handWindow) return; // pop-ups are blocked
   gameStarted = true;
   dealOpeningHand(0);
+}
+
+// Starts again with the same deck, and deals a new opening hand.
+function restartGame() {
+  if (!gameStarted || !gameDeck) return;
+  setUpGame(gameDeck);
+  if (handWindow) handWindow.document.getElementById('keep-mana').checked = false;
+  startGame();
 }
 
 // ---------- Opening hand ----------
@@ -1894,6 +1906,10 @@ function setUpHandTools(doc) {
     });
   }
   find('straighten-board').addEventListener('click', straightenBoard);
+  find('restart-game').addEventListener('click', () => {
+    if (!gameStarted) announce('Click Start game first');
+    else if (doc.defaultView.confirm('End this game and start again with the same deck?')) restartGame();
+  });
   find('hand-down').addEventListener('click', () => {
     if (isHandDown()) pickHandUp();
     else putHandDown();
