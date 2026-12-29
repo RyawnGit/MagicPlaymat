@@ -10,6 +10,12 @@ const SECOND_DRAW = /^whenever (?:a player|an opponent) (?:.*, )?(?:or )?draws t
 
 let playerDraws = {}; // player -> 1 or 2, for the opponents who have drawn this turn
 
+// His trigger always waits on the stack. The card it draws can be your second, which triggers him
+// again, and that would be easy to miss if both happened at once.
+function countsDraws(card) {
+  return COUNTS_DRAWS.test(currentFace(card)?.text ?? '');
+}
+
 function drawsOf(player) {
   return Math.min(2, player ? playerDraws[player] ?? 0 : drawnThisTurn); // see events.js
 }
@@ -35,7 +41,7 @@ function showDraws(card) {
   const el = card.elements.playmat;
   if (!el) return;
   el.querySelector('.draws')?.remove();
-  if (!isOnBattlefield(card) || !COUNTS_DRAWS.test(currentFace(card)?.text ?? '')) return;
+  if (!isOnBattlefield(card) || !countsDraws(card)) return;
   const corners = document.createElement('div');
   corners.className = 'draws';
   corners.append(...seatOrder().map((player) => {

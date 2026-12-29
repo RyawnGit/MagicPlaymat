@@ -162,14 +162,14 @@ function queueTrigger(card, text, run, again = null) {
 // Starts what has just triggered, or puts it on the stack if there's an order to choose.
 // spellItem is a spell that was just cast. It goes on the stack, under its triggers, and on top
 // of anything already there.
-// A Pact always does, even by itself. So do triggers from damage, with alwaysWait. Returns whether they're waiting on the stack.
+// A Pact always does, even by itself, and so does King T'Challa (see draws.js). So do triggers from damage, with alwaysWait. Returns whether they're waiting on the stack.
 function placeTriggers(spellItem = null, alwaysWait = Boolean(spellItem)) {
   const batch = together;
   together = [];
   if (!batch.length && !(spellItem && (stack.length || isPact(spellItem.again.spell)))) return false;
   const [first] = batch;
   const hasOrder = batch.some(({ card, text }) => card !== first.card || text !== first.text);
-  if (!alwaysWait && !hasOrder && !stack.length && !batch.some(({ card }) => card.foreign)) {
+  if (!alwaysWait && !hasOrder && !stack.length && !batch.some(({ card }) => card.foreign || countsDraws(card))) {
     batch.forEach(({ run }) => run());
     return false;
   }
