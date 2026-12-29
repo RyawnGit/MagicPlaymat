@@ -128,6 +128,7 @@ function arrangeAttached(host) {
     render(card);
     arrangeAttached(card);
   });
+  showGiven(host); // see given.js
 }
 
 // While a card is dragged, shows its attached cards following it.

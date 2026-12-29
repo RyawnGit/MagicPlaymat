@@ -335,9 +335,18 @@ function useSpellText(card, face) {
   let style = ['open', 'ask'].find((one) => styles.includes(one)); // null once it's in the list
   let actions = [];
   let earlier = '';
+  const targets = spellTargets.get(card) ?? []; // chosen as it was cast, see targets.js
+  let meant = null; // the target that "it" means
   let lookedFor = null; // the last line that looked, as it covers all of its sentences
   for (const entry of spellSentences(card, face)) {
     const { sentence, isCost } = entry;
+    const own = targets.filter((target) => target.sentence === sentence);
+    const isChosen = own.some((target) => target.cards.length);
+    if (entry.isMode && own.length && !isChosen) { // this one wasn't chosen
+      meant = null;
+      continue;
+    }
+    meant = targetMeant(sentence, targets, meant);
     if (style && searchStyle(sentence) === style) {
       const found = style;
       actions.push({ start: () => offerSearch(card, found) });
@@ -370,7 +379,12 @@ function useSpellText(card, face) {
           : () => showPrompt(card, `${card.name}: ${shorten(entry.line, 160)}`, [{ label: 'Do it', run: impulse.run }]) });
       }
       const isUnsure = entry.isMode && !/^(?:\u2022|\+)/.test(sentence); // a mode's later sentences
-      actions.push(...readOtherEffects(isUnsure ? `\u2022 ${sentence}` : sentence, card)); // see enter.js
+      const words = entry.isMode && isChosen ? sentence.replace(/^(?:\u2022|\+) ?/, '') : sentence;
+      actions.push(...readOtherEffects(isUnsure && !isChosen ? `\u2022 ${sentence}` : words, card)); // see enter.js
+      actions.push(...targetEffects(card, sentence, meant)); // see targets.js
+      const given = meant && readGiven(face, entry); // see given.js
+      const gainers = meant?.cards;
+      if (given) actions.push({ run: () => gainers.filter(isOnBattlefield).forEach((to) => giveAbilities(card, to, given)) });
     }
     earlier += ` ${sentence}`;
   }
@@ -381,7 +395,7 @@ function useSpellText(card, face) {
 // ---------- After casting ----------
 
 // Runs once a spell has been paid for.
-function resolveSpell(card, spell) {
+function resolveSpell(card, spell, targets = []) {
   const face = spell.data.faces[0];
   cancelUntaps = false;
   if (!isInstantOrSorcery(face)) {
@@ -392,9 +406,122 @@ function resolveSpell(card, spell) {
     triggerOnEnter([card]); // see triggers.js
     return;
   }
+  if (hasLostTargets(card, face, targets)) { // see targets.js
+    announce(`${spell.name} has no target left, so it does nothing`, 5000);
+    card.extraCosts = {};
+    card.finishedAs = { name: spell.name, typeLine: '', text: '' };
+    finishSpells();
+    return;
+  }
+  spellTargets.set(card, targets.map((target) => ({ ...target })));
   startPermissions(card, face); // see zones.js
   readLaterEffects(card, face); // see events.js
   const graveyardCount = cards.filter((other) => other.pile === 'graveyard').length;
   const isKept = /\buntil end of turn, you don't lose this mana\b/i.test(face.text);
   addSpellMana(card, readSpellMana(face.text, graveyardCount), isKept, () => useSpellText(card, face));
+  card.finishedAs = { name: spell.name, typeLine: face.typeLine, text: face.text };
+  finishSpells();
+}
+
+// ---------- Leaving once it has resolved ----------
+
+const SPELL_STAYS_MS = 2000; // so opponents can read it
+const SPELL_PLACES = { graveyard: 'Graveyard', exile: 'Exile', hand: 'Hand', shuffle: 'Shuffle it in', bottom: 'Bottom of library' };
+
+// "If a card would be put into your graveyard from anywhere, exile it instead", like Rest in
+// Peace. The parts are which cards, and whose graveyard.
+const EXILES_INSTEAD = /^if an? (card(?: or token)?|card you didn't control|instant or sorcery card|(\w+) or (\w+) permanent, spell, or card not on the battlefield) would be put into (a|your|an opponent's) graveyard(?: from anywhere)?(?: this turn)?, (?:instead )?exile (?:it|that card)\b/i;
+
+// The card that sends this one to exile instead of the graveyard, if there is one. Other
+// players' cards are the ones in World effects.
+function exilesInstead(card) {
+  const sources = effectSources().map((source) => ({
+    source,
+    lines: sentencesOf(source).filter((line) => !/\bthis turn\b/i.test(line)), // only once it's used, like Magus of the Will
+    isTheirs: Boolean(source.foreign || source.given),
+  }));
+  sources.push(...turnPermissions.map(({ source, line }) => ({ source, lines: [line], isTheirs: false }))); // Yawgmoth's Will
+  return sources.find(({ lines, isTheirs }) => lines.some((line) => {
+    const [, , first, second, whose] = line.match(EXILES_INSTEAD) || [];
+    if (!whose || (whose.toLowerCase() === 'your' && isTheirs) || (/opponent/i.test(whose) && !isTheirs)) return false;
+    return !first || [first, second].some((color) => card.data.colors.includes(COLOR_LETTERS[color.toLowerCase()]));
+  }))?.source;
+}
+
+// Where a resolved spell says it goes, as { place, isSure }. place is null if it's
+// somewhere the app can't put it.
+function spellPlace(card, { name, typeLine, text }) {
+  if (card.extraCosts.buyback) return { place: 'hand', isSure: true };
+  if (/\bAdventure\b/.test(typeLine)) return { place: 'exile', isSure: true };
+  if (/\bOmen\b/.test(typeLine)) return { place: 'shuffle', isSure: true };
+  const plain = text.replace(/\([^)]*\)/g, '');
+  if (/^rebound\b/im.test(plain) && card.castFrom === 'hand') return { place: 'exile', isSure: true };
+  const itself = `(?:this (?:spell|card)|${name.replace(/[^\p{L}\p{N}\s]/gu, '.')})`;
+  const moves = new RegExp(`^([^:]*?)\\b(exile|shuffle|return|put) ${itself}(?! and\\b| from\\b)([^.]*)`, 'iu');
+  const neverStays = new RegExp(`^if ${itself} would be put into a graveyard from anywhere, .*\\bshuffle\\b`, 'iu');
+  for (const sentence of plain.split(/(?<=\.)\s+|\n/)) {
+    if (neverStays.test(sentence)) return { place: 'shuffle', isSure: true }; // Nexus of Fate
+    const [, before, verb, after] = sentence.match(moves) || [];
+    const isSure = /^(?:then )?$/i.test(before ?? 'x');
+    if (!verb || !(isSure || /\b(?:if|otherwise)\b/i.test(before))) continue;
+    const place = { exile: 'exile', shuffle: 'shuffle', return: 'hand', put: /\bon the bottom\b/i.test(after) ? 'bottom' : null }[verb.toLowerCase()];
+    return { place, isSure };
+  }
+  return { place: 'graveyard', isSure: true };
+}
+
+function isFinished(card) {
+  return Boolean(card.finishedAs) && card.zone === 'playmat' && !card.pile;
+}
+
+// Moves every resolved spell off the playmat, one at a time, once nothing is being asked.
+let finishTimer = 0;
+function finishSpells() {
+  clearTimeout(finishTimer);
+  if (!cards.some(isFinished)) return;
+  finishTimer = setTimeout(() => {
+    const card = cards.find(isFinished);
+    if (card && !isBusy() && !isWaiting && !cards.some((other) => other.drag)) keepWithLastAction(() => finishSpell(card)); // see undo.js
+    finishSpells();
+  }, SPELL_STAYS_MS);
+}
+
+function finishSpell(card) {
+  const { place, isSure } = spellPlace(card, card.finishedAs);
+  const { text } = card.finishedAs;
+  card.finishedAs = null; // so it isn't asked about again
+  spellTargets.delete(card);
+  if (!isSure) {
+    cancelUntaps = false;
+    showPrompt(card, `${card.name}: where does it go?`, ['graveyard', place].filter(Boolean)
+      .map((one) => ({ label: SPELL_PLACES[one], run: () => putSpell(card, one) })));
+    return;
+  }
+  if (!place) return;
+  putSpell(card, place);
+  if (place === 'exile' && /^rebound\b/im.test(text) && cards.includes(card)) {
+    const words = 'Rebound: you may cast it from exile without paying its mana cost.';
+    doLater('Upkeep', card, words, () => showReminder(card, words)); // see events.js
+  }
+}
+
+function putSpell(card, place) {
+  if (place === 'hand') {
+    returnCard(card, true, false); // see enter.js
+    return;
+  }
+  if (place === 'shuffle' || place === 'bottom') {
+    if (leavePlay(card)) return; // a copy, or another player's
+    removeCard(card);
+    library.push(card.data);
+    updateLibrary();
+    announce(`${card.name} ${place === 'bottom' ? 'put on the bottom of' : 'shuffled into'} the library`);
+    if (place === 'shuffle') shuffleLibrary();
+    return;
+  }
+  const exiler = place === 'graveyard' && !card.exiledNext && exilesInstead(card);
+  raise(card);
+  dropCard(card, { zone: 'playmat', ...spots[exiler ? 'exile' : place] });
+  endDrag(card);
+  if (exiler && cards.includes(card)) announce(`${exiler.name}: ${card.name} is exiled instead`);
 }

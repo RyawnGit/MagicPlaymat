@@ -19,7 +19,12 @@ function isClass(card) {
 // Another player's level isn't known, so theirs has every line.
 const CLASS_LEVEL = /: Level (\d+)$/;
 
+// Its own lines, and any abilities it was given until end of turn (see given.js).
 function linesOf(card) {
+  return [...printedLines(card), ...givenTo(card).flatMap(({ lines }) => lines)];
+}
+
+function printedLines(card) {
   const lines = (currentFace(card)?.text || '').split('\n');
   if (card.counters && isSaga(card)) return sagaLines(card, lines); // see sagas.js
   const levels = card.counters && readLevels(card);
@@ -164,6 +169,7 @@ function readTapAbilities(text, card, commanderColors, colorsInPlay, board) {
     const sacrifice = sacrificesItself(cost, card.name);
     const { manaCost, otherCosts } = readCost(cost, card.name);
     const restriction = readRestriction(effect);
+    const exiles = effect.match(EXILES_CARD)?.[1]; // like Deathrite Shaman's, see exiled.js
     if (isConditionUnmet(card, effect)) continue; // like Mox Opal's
     if (/^for each color among permanents you control, add one mana of that color/i.test(effect)) {
       const mana = Object.fromEntries(colorsInPlay.map((color) => [color, 1]));
@@ -184,9 +190,9 @@ function readTapAbilities(text, card, commanderColors, colorsInPlay, board) {
         const counted = variable && !count ? countAmount(phrase, card, Object.keys(mana)[0], board) : null;
         if (count || (counted && !counted.isGuess)) {
           const total = combineMana({}, mana, count || counted.amount);
-          addOption({ mana: total, variable: false, sacrifice, manaCost, otherCosts, restriction, isCounted: true });
+          addOption({ mana: total, variable: false, sacrifice, manaCost, otherCosts, restriction, exiles, isCounted: true });
         } else {
-          addOption({ mana, variable, combination, sacrifice, manaCost, otherCosts, restriction, guess: counted?.amount });
+          addOption({ mana, variable, combination, sacrifice, manaCost, otherCosts, restriction, exiles, guess: counted?.amount });
         }
       }
     }

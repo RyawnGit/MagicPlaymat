@@ -103,6 +103,14 @@ function removeFromStack(item) {
   announce(`Removed from the stack: ${describeOnStack(item)}`);
 }
 
+// A spell that leaves the playmat before it resolves was countered. What it triggered stays.
+function takeOffStack(card) {
+  if (picking?.source === card && picking.onEnd) stopPicking(); // still choosing its targets
+  if (!stack.some((item) => item.spellCard === card)) return;
+  setStack(stack.filter((item) => item.spellCard !== card));
+  announce(`${card.name} left the stack, so it doesn't resolve`);
+}
+
 // Only triggers that happened at the same time can change places. The app doesn't know when
 // ones added by hand happened, so those can swap with each other.
 function canSwap(a, b) {

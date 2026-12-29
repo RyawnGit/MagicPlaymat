@@ -438,7 +438,10 @@ function resolveAbility(card, ability, level, drawMessage) {
   if (untapRule) useUntapRule(card, untapRule);
   const text = ability.x === undefined || /\bwhere X is\b/i.test(ability.text) ? ability.text
     : ability.text.replace(/(?<!\{)\bX\b/g, ability.x);
-  const others = readOtherEffects(text, card); // see enter.js
+  const exiles = isExileAbility(card, text) ? undefined : text.match(EXILES_CARD)?.[1]; // see exiled.js
+  // The Scarab God copies the card it exiles, once that's chosen.
+  const copiesExiled = exiles !== undefined && /^(?:it|that card)\b/i.test(text.match(COPIES)?.[3] ?? ''); // see copies.js
+  const others = readOtherEffects(copiesExiled ? text.replace(COPIES, '') : text, card); // see enter.js
   // The One Ring gets its counter first, then draws a card for each.
   const drawEach = /^put [^.]*, then draw [^.]*\bfor each\b/i.test(text) ? readDraw(text, card) : null;
   if (drawEach) others.push(drawEach);
@@ -451,6 +454,11 @@ function resolveAbility(card, ability, level, drawMessage) {
   else if (BLINKS_ITSELF.test(ability.text)) blinkCard(card);
   else if (readSearchRule(ability.text)) searchWith(card, ability.text, ability.x);
   else if (drawRule && !millsFirst) offerDraw(card, drawRule, drawMessage);
+  whenFree(card, () => askWhoseToExile(card, exiles, (exileCard, exiled) => { // like Scavenging Ooze's
+    exileCard();
+    if (copiesExiled && exiled) readCopy(text, card, shownName(card), exiled).run();
+    else if (copiesExiled) findTheirCard(card);
+  }));
   others.forEach(({ run }) => whenFree(card, run));
   if (drawRule && millsFirst) whenFree(card, () => offerDraw(card, drawRule, drawMessage));
   offerDamage(card, ability.text); // see triggers.js

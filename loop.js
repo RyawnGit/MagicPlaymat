@@ -119,6 +119,7 @@ function readHits(steps) {
 function compareRound(start, end, steps) {
   const problems = [];
   const counters = [];
+  const pings = []; // for Crystal, see triggers.js
   const before = new Map(start.cards.map((entry) => [entry.card, entry]));
   const kept = new Set();
   for (const entry of end.cards) {
@@ -130,6 +131,7 @@ function compareRound(start, end, steps) {
     if (describeState(entry) !== describeState(old)) problems.push(`${isHidden ? 'A card' : card.name} is ${describeState(entry)}`);
     else if (fields.flipped !== old.fields.flipped) problems.push(`${card.name} is on its other side`);
     if ((entry.timesCast || 0) > (old.timesCast || 0)) problems.push(`${card.name} costs {2} more each time`);
+    if (fields.pings > old.fields.pings) pings.push({ card, amount: fields.pings - old.fields.pings });
     if (!isInPlayState(entry) && fields.pile !== 'exile') continue;
     for (const [name, amount] of Object.entries(subtract(fields.counters, old.fields.counters))) {
       if (amount > 0) counters.push({ card, name, amount });
@@ -169,6 +171,7 @@ function compareRound(start, end, steps) {
   return {
     problems: [...new Set(problems)],
     counters,
+    pings,
     tokens: [...tokens.values()],
     drawn,
     milled,
@@ -215,6 +218,7 @@ function repeatLoop() {
       card.counters[name] = clamp(counterCount(card, name) + amount * more, 0, MAX_COUNTERS);
       showCounters(card);
     }
+    if (more) result.pings.forEach(({ card, amount }) => addPings(card, amount * more));
     for (const token of result.tokens) addLoopTokens(steps.at(-1).card, token, more, notes);
     if (result.milled && more) millCards(steps.at(-1).card, result.milled * more);
     if (result.drawn && more) drawCards('Loop: drew', result.drawn * more);

@@ -133,6 +133,25 @@
       box-shadow: 0 0 0 3px #ff9a3c, var(--lift, 0 0 transparent);
     }
 
+    /* How many lands can still be played this turn, on lands in the hand. */
+    .lands-left {
+      position: absolute;
+      bottom: 3px;
+      left: 4px;
+      width: 118px;
+      padding: 2px 0;
+      border-radius: 6px;
+      background: rgb(31 107 69 / 95%);
+      color: #fff;
+      font: bold 9px/15px system-ui, sans-serif;
+      text-align: center;
+      white-space: nowrap;
+    }
+
+    .lands-left.none {
+      background: rgb(80 84 94 / 95%);
+    }
+
     /* Marks tokens, copies and other players' cards. */
     .badge {
       position: absolute;
@@ -328,7 +347,7 @@
 <body>
   <main id="playmat">
     <!-- The last digits go up by 1 with every push to GitHub: v0.00011, v0.00012. -->
-    <span id="version">v0.00024</span>
+    <span id="version">v0.00025</span>
     <div id="command-zone" class="zone"><span class="zone-label">Command zone</span><div id="commander-tax" title="Extra cost to cast your commander again" hidden></div></div>
     <div id="exile" class="zone"><span class="zone-label">Exile <span id="exile-count">0</span></span></div>
     <div id="graveyard" class="zone"><span class="zone-label">Graveyard <span id="graveyard-count">0</span></span></div>
@@ -1138,7 +1157,7 @@
     // In the order they run. The time makes each address new, so a refresh never uses old copies.
     [
       'deck', 'symbols', 'mana', 'count', 'abilities', 'hand', 'look', 'floating', 'cast',
-      'effects', 'extras', 'untap', 'enter', 'owed', 'tokens', 'counter-symbols', 'counters', 'attach',
+      'effects', 'extras', 'untap', 'targets', 'given', 'lands', 'pings', 'enter', 'owed', 'tokens', 'counter-symbols', 'counters', 'attach',
       'soulbond', 'exiled', 'triggers', 'events', 'copies', 'textbox', 'sagas', 'zones', 'mill', 'stack', 'loop', 'boxes', 'inspect', 'world', 'turns',
       'log', 'piles', 'undo', 'app', 'straighten',
     ].forEach((name) => document.write(`<script src="${name}.js?${Date.now()}"><\/script>`));

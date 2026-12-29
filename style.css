@@ -391,6 +391,91 @@ body {
   white-space: pre-line;
 }
 
+/* Abilities a spell gave a creature this turn, over the lower part of its text box. */
+.given-text {
+  position: absolute;
+  bottom: 21px; /* above its power and toughness */
+  left: 8px;
+  width: 110px;
+  max-height: 48px;
+  padding: 2px 4px;
+  overflow: hidden;
+  border: 1px solid #2f6fb5;
+  border-radius: 3px;
+  box-sizing: border-box;
+  background: rgb(232 243 253 / 96%);
+  color: #10151c;
+  font: 600 8px/9px system-ui, sans-serif;
+  white-space: pre-line;
+}
+
+.given-text.long {
+  padding: 1px 4px;
+  font-size: 6.4px;
+  line-height: 7px;
+}
+
+.given-text.long .mana-symbol {
+  height: 7px;
+  line-height: 7px;
+}
+
+.given-text .mana-symbol {
+  width: 8px;
+  height: 8px;
+  font-size: 6px;
+}
+
+/* The spell it came from, faded as it isn't really attached. */
+.given-spells img {
+  position: absolute;
+  left: 0;
+  z-index: -1;
+  width: 126px;
+  height: 176px;
+  border-radius: 6px;
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+/* How much damage Crystal has dealt to each opponent, in the corner of her art. pings.js draws
+   the streaks around it. */
+.pings {
+  position: absolute;
+  top: 50px;
+  left: 2px;
+  width: 54px;
+  height: 54px;
+  scale: 0.75; /* the number shrinks with the rest */
+  pointer-events: none;
+}
+
+.card.tapped .pings {
+  transform: rotate(-90deg); /* keeps the number upright */
+}
+
+.pings canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* Over the streaks, so it can always be read. */
+.pings b {
+  position: absolute;
+  inset: 0;
+  color: #fff;
+  font: bold 12px/54px system-ui, sans-serif;
+  text-align: center;
+  -webkit-text-stroke: 2px #0b0a0d;
+  paint-order: stroke fill; /* the outline goes behind the number */
+}
+
+.pings b.long {
+  font-size: 9.5px;
+}
+
 /* The cards Agatha's Soul Cauldron has exiled. */
 .exiled-with {
   position: absolute;

@@ -103,7 +103,7 @@ function castCard(card, isCommander, from = 'hand', fromWay = null) {
       announce(`Casting ${spell.name}${added ? ` with ${added}` : ''}${tax ? `, commander tax {${tax}}` : ''}${paid ? `, paid ${paid}` : ''}`
         + (byHand ? `. Also: ${byHand}` : '')
         + (isShort ? '. Paying was skipped' : ''), byHand ? 7000 : 4000);
-      resolveAfterTriggers(card, spell); // see triggers.js
+      resolveAfterTriggers(card, spell, way?.keyword === 'overload'); // see triggers.js
     });
   };
   // Emerge costs less for the creature sacrificed. Only generic mana gets cheaper.

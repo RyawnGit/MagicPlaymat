@@ -26,6 +26,7 @@ const COUNTER_HEAD = /^(?:you put )?(?:one or more|an?) (?:(\S+) )?counters?(?: 
 
 // ---------- Later in the turn ----------
 
+const PAYS_LATER = /^pay ((?:\{[^}]+\})+)/i;
 let laterEffects = []; // for a step still to come, as { phase, card, text, run }
 let furthestPhase = 0; // so going back and forward again doesn't trigger anything twice
 let attackedAlready = new Set(); // "Whenever you attack" lines that triggered this combat
@@ -64,7 +65,11 @@ function triggerOnPhase() {
   furthestPhase = now;
   const due = laterEffects.filter((later) => later.phase === phase);
   laterEffects = laterEffects.filter((later) => later.phase !== phase);
-  due.forEach(({ card, text, run }) => queueTrigger(card, text, run));
+  for (const { card, text, run } of due) {
+    // A Pact stays on show until it's paid for or clicked, as forgetting it loses the game.
+    if (PAYS_LATER.test(text)) showReminder(card, capitalize(text), true); // see enter.js
+    queueTrigger(card, text, run);
+  }
   if (PHASES[phase] === 'Main 1') addLoreCounters(); // see sagas.js
   phaseTriggers(phase).forEach((trigger) => startTrigger(trigger, trigger.match[2], trigger.watcher, true));
 }
@@ -90,15 +95,16 @@ function readLaterEffects(card, face) {
 }
 
 function askToPayPact(card, text) {
-  const cost = text.match(/^pay ((?:\{[^}]+\})+)/i)?.[1];
+  const cost = text.match(PAYS_LATER)?.[1];
   if (!cost) {
     showReminder(card, capitalize(text));
     return;
   }
-  whenFree(card, () => showPrompt(card, `${card.name}: ${text}`, [{
+  whenFree(card, () => showPrompt(card, `${card.name}: pay for it now?`, [{
     label: `Pay ${cost}`,
     run: () => payCost(card, { text: '', manaCost: manaSymbols(cost) }, (pay) => {
       announce(`${card.name}: paid ${pay()}`);
+      reminders.get(card)?.note.click(); // closes it
     }),
   }]));
 }

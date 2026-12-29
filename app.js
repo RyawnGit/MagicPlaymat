@@ -541,7 +541,7 @@ function addCardMana(card, options, sources, justTap = null) {
   const question = options.every((option) => option.sacrifice)
     ? `${card.name}: sacrifice for which mana?`
     : `${card.name}: which mana?`;
-  chooseMana(card, question, options, justTap, (mana, { sacrifice, manaCost, otherCosts, restriction, isCounted }) => {
+  chooseMana(card, question, options, justTap, (mana, { sacrifice, manaCost, otherCosts, restriction, exiles, isCounted }) => {
     const multipliers = findMultipliers(card, sources);
     const produced = combineMana({}, mana,
       multipliers.reduce((product, { times }) => product * times, 1));
@@ -554,8 +554,9 @@ function addCardMana(card, options, sources, justTap = null) {
     if (isCounted) notes.unshift({ source: card, text: describeMana(mana) || 'No mana' });
     payCost(card, { text: '', manaCost, isMana: true }, (pay) => {
       // Extra mana comes from other cards, so it isn't limited.
-      addExtraMana(card, restriction ? {} : produced, extras, notes, (total) => {
+      const addAll = (exileCard) => addExtraMana(card, restriction ? {} : produced, extras, notes, (total) => {
         pay();
+        exileCard();
         changeMana(total);
         if (restriction) floatMana(card, produced, restriction);
         showManaNotes(card, notes);
@@ -566,6 +567,7 @@ function addCardMana(card, options, sources, justTap = null) {
         const needed = currentFace(card)?.text.match(/\bif there are no (\S+) counters on this \w+, sacrifice it\b/i)?.[1];
         if (needed && isOnBattlefield(card) && !counterCount(card, needed)) sacrificeCard(card);
       });
+      askWhoseToExile(card, exiles, addAll); // see exiled.js
     });
   });
 }
@@ -687,7 +689,7 @@ function useTappedCard(card) {
     ? { label: canAttack ? 'Attack / just tap' : 'Just tap', run: () => { if (canAttack) offerAttack(card); } } : null; // see events.js
 
   // Like Arbor Elf, Agatha's Soul Cauldron, or a pinger with Curiosity
-  const canChoose = abilities.some(({ text }) => readUntapRule(text, card) || isExileAbility(card, text)
+  const canChoose = abilities.some(({ text }) => readUntapRule(text, card) || EXILES_CARD.test(text)
     || hasDamageTriggers(card, text) || readOtherEffects(text, card).length > 0);
   if (!isHeld && !options.length && !canSacrifice && !hasCost && !canChoose) {
     if (abilities.length && /\bLand\b/.test(typeLine)) {
@@ -1061,7 +1063,9 @@ function dropCard(card, target) {
     if (pile === 'graveyard') triggerModular(card); // see counters.js
     cardLeaving(card, pile ?? 'hand'); // see events.js
     card.exiledNext = false;
+    card.finishedAs = null;
     card.playable = null;
+    takeOffStack(card); // see stack.js
   }
   if (card.given && !pile && target.zone === 'playmat') announce(`Took back ${card.name}`);
   card.given = false;
@@ -1071,6 +1075,7 @@ function dropCard(card, target) {
     unpair(card);
     detachAll(card);
     forgetExiled(card);
+    forgetGiven(card); // see given.js
     // Another player's exiled card stays if it's dropped back in exile.
     // One in the hand stays while the hand is rearranged.
     const staysInHand = target.zone === 'hand' && (card.zone === 'hand' || card.handDown);
@@ -1103,6 +1108,8 @@ function dropCard(card, target) {
   // Double-faced cards show their front again in a pile, or back in the hand.
   if (pile || (card.zone === 'hand' && !cameFromHand)) card.flipped = false;
   settle(card);
+  showPings(card); // see pings.js
+  showGiven(card); // see given.js
   // Cards turn face up in the hand or a pile, or when played from the hand.
   if (cameFromHand || pile || card.zone === 'hand') {
     turnFaceUp(card);
@@ -1311,6 +1318,8 @@ function createCard(data, zone, x, y, options = {}) {
     isRevealed: false, // shown from the top of the library with Ctrl
     paidMana: false, // whether any mana was spent to cast it
     playable: null, // for a card in exile that can be played, see zones.js
+    pings: 0, // damage dealt to each opponent, for Crystal, see pings.js
+    finishedAs: null, // the spell it resolved as, until it leaves the playmat, see effects.js
     exiledNext: false, // goes to exile instead of the graveyard, like after flashback
     typeLineNow: null, // its types when last tapped, counting effects like Yavimaya
     drag: null,

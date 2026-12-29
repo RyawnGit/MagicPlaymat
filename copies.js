@@ -38,6 +38,7 @@ function readCopy(text, card, name, it = card) {
       return;
     }
     const [, count, other, kind] = target;
+    if (useChosenTargets(card, kind, run)) return; // see targets.js
     pickCards(card, cardsInPlay(trimSubject(kind.replace(/, (?:or )?/g, ' or ')), card, Boolean(other)).filter((one) => one !== spellBeingUsed(card)),
       /any number/i.test(count) ? Infinity : 1, 'to copy', run,
       /\byou control\b/i.test(kind) ? null : { label: "Another player's card", run: () => findTheirCard(card) });

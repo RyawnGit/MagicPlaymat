@@ -62,10 +62,10 @@ function givenTriggers(inPlay) {
 
 // Every line in play matching the pattern, as { watcher, from, line, match, modes, isUnsure }.
 // from is the card that gave watcher the ability, or watcher itself. A card that's only been
-// revealed, or is still a spell on the stack, isn't in play yet.
+// revealed, or is still a spell on the stack, isn't in play yet. Instants and sorceries never are.
 function findTriggers(pattern) {
   const inPlay = cards.filter((card) => isOnBattlefield(card) && !card.notEntered && currentFace(card)
-    && !stack.some((item) => item.spellCard === card));
+    && !isInstantOrSorcery(currentFace(card)) && !stack.some((item) => item.spellCard === card));
   const given = givenTriggers(inPlay).flatMap(({ watcher, from, line, isSure }) => {
     const match = joinLists(line).match(pattern);
     return match ? [{ watcher, from, line, match, modes: [], isUnsure: !isSure }] : [];
@@ -158,12 +158,13 @@ function queueTrigger(card, text, run, again = null) {
 }
 
 // Starts what has just triggered, or puts it on the stack if there's an order to choose.
-// spellItem is a spell that was just cast. It always goes on the stack, under its triggers.
-// So do triggers from damage, with alwaysWait. Returns whether they're waiting on the stack.
+// spellItem is a spell that was just cast. It goes on the stack, under its triggers, and on top
+// of anything already there.
+// A Pact always does, even by itself. So do triggers from damage, with alwaysWait. Returns whether they're waiting on the stack.
 function placeTriggers(spellItem = null, alwaysWait = Boolean(spellItem)) {
   const batch = together;
   together = [];
-  if (!batch.length) return false;
+  if (!batch.length && !(spellItem && (stack.length || isPact(spellItem.again.spell)))) return false;
   const [first] = batch;
   const hasOrder = batch.some(({ card, text }) => card !== first.card || text !== first.text);
   if (!alwaysWait && !hasOrder && !stack.some(({ run }) => run)) {
@@ -178,15 +179,27 @@ function placeTriggers(spellItem = null, alwaysWait = Boolean(spellItem)) {
   return true;
 }
 
+// Free but coloured, like Pact of Negation.
+function isPact(spell) {
+  return spell.manaCost === '{0}' && spell.data.colors?.length > 0;
+}
+
 function stackItem(card, name, kind) {
   return { card, name, image: (card.flipped && card.data.backImage) || card.image, kind, player: 0 };
 }
 
-// Resolves a spell that's been paid for, after anything that casting it triggered.
-function resolveAfterTriggers(card, spell) {
-  triggerOnCast(card, spell);
-  const run = () => resolveSpell(card, spell); // see effects.js
-  if (!placeTriggers({ ...stackItem(card, spell.name, 'Spell'), spellCard: card, run, again: { spell } })) run();
+// Resolves a spell that's been paid for, after choosing its targets and anything that casting
+// it triggered. With overload it has no targets.
+function resolveAfterTriggers(card, spell, isOverloaded = false) {
+  const cast = (targets) => {
+    triggerOnCast(card, spell);
+    const run = () => resolveSpell(card, spell, targets); // see effects.js
+    const names = targetNames(targets);
+    const item = { ...stackItem(card, spell.name, 'Spell'), ...(names && { text: `Targets ${names}` }) };
+    if (!placeTriggers({ ...item, spellCard: card, run, again: { spell, targets } })) run();
+  };
+  if (isOverloaded) cast([]);
+  else chooseTargets(card, spell, cast); // see targets.js
 }
 
 // ---------- Triggering ----------
@@ -239,6 +252,7 @@ function triggerOnEnter(entered) {
 
 function colorCount(spell) {
   if (/^devoid\b/im.test(spell.data.faces[0].text)) return 0;
+  // Only from its cost, so Pact of Negation has none, by the user's choice. It's really blue.
   return MANA_COLORS.filter((color) => color !== 'C'
     && manaSymbols(spell.manaCost).some((symbol) => symbol.includes(color))).length;
 }
@@ -298,6 +312,8 @@ function fitsCastCount(card, spell, subject, watcher) {
 
 // Runs when a land is played from the hand. Other cards that enter from there are cast.
 function triggerOnPlay(card) {
+  landsPlayed += 1; // see lands.js
+  showLandsLeft();
   for (const trigger of findTriggers(PLAY_TRIGGER)) {
     const { watcher, match: [, subject, effect] } = trigger;
     if (watcher === card) continue;
@@ -376,6 +392,7 @@ function hasDamageTriggers(card, text) {
 // For an effect that deals damage. Does nothing unless something triggers from it.
 function offerDamage(card, text, it = card) {
   const damage = readDamage(text, card, it);
+  if (damage?.isAll && damage.amount) addPings(damage.source, damage.amount);
   if (damage) askAboutDamage(damage.source, damage.amount, false, damage.isAll);
 }
 

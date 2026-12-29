@@ -54,8 +54,8 @@ const reminders = new Map(); // card -> { note, text, times }
 
 // Shows a trigger's text over its card for a while. Clicking it closes it. If the same one
 // is still showing, it says how many times it triggered. With "Resolve all" (see stack.js),
-// a card's next trigger is added to it, so neither is missed.
-function showReminder(card, newText) {
+// a card's next trigger is added to it, so neither is missed. stays keeps it until it's closed.
+function showReminder(card, newText, stays = false) {
   logEvent(`By hand, ${card.name}: ${newText}`); // see log.js
   const previous = reminders.get(card);
   const text = resolvingAll && previous && !previous.text.includes(newText) ? `${previous.text} ${newText}` : newText;
@@ -78,7 +78,7 @@ function showReminder(card, newText) {
     arrangeBoxes();
   };
   note.addEventListener('click', close);
-  setTimeout(close, REMINDER_MS);
+  if (!stays) setTimeout(close, REMINDER_MS);
   reminders.set(card, { note, text, times });
   playmat.append(note);
   arrangeBoxes();
@@ -166,9 +166,12 @@ function readCounters(text, card, name, it = card) {
   }
   const target = place.match(/^(?:each of )?((?:[\w-]+ ){0,4}?)target (.+)/i);
   if (!target) return null;
-  return add((amount) => pickCards(card, cardsInPlay(trimSubject(target[2]), card, /\bother|\banother/i.test(target[1])),
-    readTargetCount(target[1]), `for ${amount} ${counter} counter${amount === 1 ? '' : 's'}`,
-    (other) => putCounters(other, counter, amount)));
+  return add((amount) => {
+    const put = (other) => putCounters(other, counter, amount);
+    if (useChosenTargets(card, target[2], put)) return; // see targets.js
+    pickCards(card, cardsInPlay(trimSubject(target[2]), card, /\bother|\banother/i.test(target[1])),
+      readTargetCount(target[1]), `for ${amount} ${counter} counter${amount === 1 ? '' : 's'}`, put);
+  });
 }
 
 function readEarthbend(text, card) {
@@ -248,6 +251,19 @@ function readBlinkItself(text, card, name) {
     part: match[0],
     ...(/\b(?:if|may)\b/i.test(text.slice(0, match.index)) && { isAsked: true }),
     run: () => blinkCard(card, { isFlipped: Boolean(match[2]) }), // see soulbond.js
+  };
+}
+
+// "Return target nonland permanent to its owner's hand", for an activated ability. Done is for
+// another player's.
+function readBounce(text, card) {
+  const match = text.match(/\breturn ((?:[\w-]+ ){0,4}?)target ([^.]+?) to (?:its|their) owners?'s? hands?\b/i);
+  if (!match || /\b(?:cards?|spells?)\b|\bopponent|\bdon't control/i.test(match[2])) return null;
+  return {
+    start: match.index,
+    part: match[0],
+    run: () => pickCards(card, cardsInPlay(trimSubject(match[2]), card, /\b(?:another|other)\b/i.test(match[1])), readTargetCount(match[1]),
+      "to return to hand. Done if it's another player's", (other) => returnCard(other, true, false)),
   };
 }
 
@@ -447,7 +463,7 @@ function readEnterActions(fullText, card, name, it) {
       },
     }].sort((a, b) => a.start - b.start);
   }
-  return [readDraw, readCounters, readEarthbend, readUntap, readReturn, readReturnIt, readBlink, readBlinkItself, readMana, readTokens, readCopy, readCastCopy, readImpulse, readMill]
+  return [readDraw, readCounters, readEarthbend, readUntap, readReturn, readReturnIt, readBlink, readBlinkItself, readMana, readTokens, readCopy, readCastCopy, readExtraLands, readImpulse, readMill]
     .map((read) => read(text, card, name, it)).filter(Boolean)
     .sort((a, b) => a.start - b.start);
 }
@@ -458,7 +474,7 @@ function readOtherEffects(fullText, card) {
     .replace(/(?:^|(?<=\.\s))(?:when|whenever|at the beginning)\b[^.]*\.?/gi, ''); // happens later
   const isSpell = Boolean(spellBeingUsed(card)); // see soulbond.js
   const itself = BLINKS_ITSELF.test(text) ? [] : [readBlinkItself]; // that one is done in abilities.js
-  return [readCounters, readEarthbend, readReturn, readBlink, ...itself, readTokens, readCopy, readCastCopy, ...(isSpell ? [] : [readImpulse, readMill])]
+  return [readCounters, readEarthbend, readReturn, readBlink, ...itself, readTokens, readCopy, readCastCopy, readExtraLands, ...(isSpell ? [] : [readImpulse, readMill, readBounce])]
     .map((read) => read(text, card, shownName(card), card)).filter(Boolean)
     // "Put a +1/+1 counter on it" is about the spell's target, like Essence Flux's.
     .filter(({ part }) => !(isSpell && /^put\b.*\bcounters? on (?:it|him|her)\b/i.test(part)))

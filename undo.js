@@ -65,6 +65,8 @@ function captureGame() {
     opponentCount,
     spellsThisTurn: [...spellsThisTurn],
     drawnThisTurn,
+    landsPlayed,
+    extraLands,
     turnEffects: [...turnEffects],
     turnPermissions: [...turnPermissions],
     laterEffects: [...laterEffects],
@@ -82,7 +84,7 @@ function summarise(state) {
       card.id, fields.data.name, fields.data.textBox?.name, fields.zone, fields.pile, fields.faceDown, fields.tutored, fields.notEntered,
       fields.tapped, fields.flipped, fields.handDown, fields.given, fields.attachedTo?.id, fields.pairedWith?.id,
       fields.exiledWith?.id, fields.counters, fields.classLevel, fields.earthbent, fields.loyaltyUses,
-      Boolean(fields.playable), fields.chosenType, timesCast,
+      Boolean(fields.playable), fields.chosenType, fields.pings, timesCast,
     ]),
     state.library.map(({ name }) => name),
     state.turn, state.phase, state.pool, state.quietNames,
@@ -105,6 +107,22 @@ function recordGame() {
   lastState = state; // even if cards were only moved, so undoing keeps their places
   lastSummary = summary;
   return true;
+}
+
+// For something that finishes the last action a bit later, like a spell going to the
+// graveyard, so undoing takes both back.
+function keepWithLastAction(run) {
+  recordGame();
+  const wasSettled = Boolean(lastState) && isSettled();
+  run();
+  if (!wasSettled || !isSettled()) {
+    recordSoon();
+    return;
+  }
+  lastState = captureGame();
+  lastSummary = summarise(lastState);
+  actionLabel = '';
+  saveGame();
 }
 
 function clearUndo() {
@@ -199,6 +217,7 @@ function restoreGame(state) {
   cards = after;
   library = [...state.library];
   ({ topZ, turn, phase, lastBatch, opponentCount, drawnThisTurn, furthestPhase } = state);
+  ({ landsPlayed = 0, extraLands = 0 } = state); // older saved games have none
   phaseHistory = [...state.phaseHistory];
   worldEffects = [...state.worldEffects];
   spellsThisTurn = [...state.spellsThisTurn];
@@ -224,6 +243,8 @@ function restoreGame(state) {
     showCounters(card);
     showExiled(card);
     showPair(card);
+    showPings(card);
+    showGiven(card);
     render(card);
   }
   topCard = null;
@@ -233,6 +254,7 @@ function restoreGame(state) {
   setStack([...state.stack]);
   setLoop(state.loop ?? null);
   updateLabels();
+  finishSpells(); // see effects.js
 }
 
 // ---------- Saving the game ----------
@@ -303,8 +325,9 @@ function unpackGame({ state, left, details }) {
 // For something that was waiting when the game was saved. again says how to do it, if the app
 // can: see triggers.js. Otherwise its words are a reminder.
 function runAgain({ card, text, again }) {
-  if (again?.spell) resolveSpell(card, again.spell);
+  if (again?.spell) resolveSpell(card, again.spell, again.targets);
   else if (again?.watcher) useTriggerText(again.watcher, again.text, again.modes, shownName(again.watcher), again.it);
+  else if (PAYS_LATER.test(text)) askToPayPact(card, text); // see events.js
   else showReminder(card, text ?? 'Do what it says by hand.');
 }
 

@@ -19,6 +19,8 @@ function updateTurn() {
   const display = document.getElementById('turn-display');
   display.hidden = !isPlaying;
   display.textContent = turn ? `Turn ${turn} \u00b7 ${PHASES[phase]}` : 'Pregame';
+  showLandsLeft(); // see lands.js
+  cards.forEach(showGiven); // see given.js
   if (!handWindow) return;
 
   const find = (id) => handWindow.document.getElementById(id);
@@ -44,6 +46,7 @@ function resetTurns() {
   spellsThisTurn = []; // see triggers.js
   turnEffects = []; // see counters.js
   turnPermissions = []; // see zones.js
+  resetLands(); // see lands.js
   resetEvents(); // see events.js
   quietNames = new Set(); // see triggers.js
   phase = 0;
@@ -66,8 +69,13 @@ function leavePhase(isTurnOver) {
     tapped: [], // filled in by nextTurn, as is stunned
     stunned: [],
     turnEffects,
+    landsPlayed,
+    extraLands,
   };
-  if (isTurnOver) turnEffects = [];
+  if (isTurnOver) {
+    turnEffects = [];
+    resetLands(); // see lands.js
+  }
   const messages = emptyMana(isTurnOver);
   phaseHistory.push({ ...before, manaAfter: { ...pool }, keptAfter: { ...keptThisTurn }, floatingAfter: copyFloating() });
   return messages;
@@ -79,6 +87,7 @@ function leavePhase(isTurnOver) {
 function previousPhase() {
   if (!isPlayingTurns() || !phaseHistory.length) return;
   const before = phaseHistory.pop();
+  if (before.turn !== turn) ({ landsPlayed = 0, extraLands = 0 } = before);
   turn = before.turn;
   phase = before.phase;
   attackedAlready.clear(); // for another combat
@@ -133,13 +142,28 @@ function changePhaseWithKeys(e) {
 
 window.addEventListener('keydown', changePhaseWithKeys);
 
+// Cards like Necropotence. Another player's only counts if it's for everyone.
+function stopsTurnDraw(source) {
+  const isYours = !source.foreign && !source.given;
+  return sentencesOf(source).some((sentence) =>
+    /^players (?:can't draw cards|skip their draw steps)\b/i.test(sentence)
+    || (isYours && /^(?:you )?skip your draw step\b/i.test(sentence)));
+}
+
+// Going to the draw step draws a card, but not again after going back.
 function nextPhase() {
   if (!turn || phase >= PHASES.length - 1) return;
+  const isDrawStep = PHASES[phase + 1] === 'Draw' && turn * PHASES.length + phase + 1 > furthestPhase; // see events.js
+  const stopper = isDrawStep && effectSources().find(stopsTurnDraw);
+  const isDrawing = isDrawStep && !stopper;
+  if (isDrawing && isLibraryBusy()) return; // see look.js
   // "Until end of turn" effects end in the cleanup step.
   const messages = leavePhase(phase + 1 === PHASES.length - 1);
   phase += 1;
   updateTurn();
-  announce([PHASES[phase], ...messages].join('. '));
+  if (stopper) messages.push(`${stopper.name}: no card for the turn`);
+  if (isDrawing) drawCards([...messages, 'Drawing for turn:'].join('. '), 1); // see look.js
+  else announce([PHASES[phase], ...messages].join('. '));
   triggerOnPhase(); // see events.js
 }
 

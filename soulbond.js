@@ -155,6 +155,7 @@ function blinkCard(card, { isTapped = false, hasCounter = false, isFlipped = fal
   cardLeaving(card, 'exile'); // see events.js
   unpair(card);
   forgetExiled(card);
+  forgetGiven(card); // see given.js
   if (card.token) { // tokens can't come back
     leavePlay(card);
     return;
@@ -197,6 +198,7 @@ function readBlink(text, card) {
     announce(`${other.name} ${other.token ? "exiled. A token can't return" : 'exiled and returned'}`);
   };
   const ask = (run) => {
+    if (useChosenTargets(card, subject, run)) return; // see targets.js
     const targets = cardsInPlay(kinds, card, /\b(?:another|other)\b/i.test(before))
       .filter((other) => !(other.borrowed && /\byou own\b/i.test(subject)) && other !== spellBeingUsed(card));
     pickCards(card, targets, readTargetCount(before), 'to exile and return', run);

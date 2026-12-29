@@ -231,12 +231,16 @@ function offerDraw(card, rule, message = `${card.name}: drew`) {
   }], isKnown ? null : 1);
 }
 
+// Whether cards can't be drawn right now, telling the player why.
+function isLibraryBusy() {
+  if (handWindow && !look && !search && !shuffling) return false;
+  announce(handWindow ? 'Finish with the library first' : 'Open the hand window first');
+  return true;
+}
+
 // Draws every card at once. The playmat shows them going to the hand, with how many.
 function drawCards(message, amount) {
-  if (!handWindow || look || search || shuffling) {
-    announce(handWindow ? 'Finish with the library first' : 'Open the hand window first');
-    return;
-  }
+  if (isLibraryBusy()) return;
   const drawn = library.splice(0, amount);
   if (drawn.length) {
     addToHand(drawn);

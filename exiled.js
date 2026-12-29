@@ -117,10 +117,38 @@ function askWhatToExile(source) {
 }
 
 function exileOwn(source, card) {
-  raise(card);
-  dropCard(card, { zone: 'playmat', ...pileSpot(card, 'exile') });
-  endDrag(card);
+  moveToExile(card); // see copies.js
   finishExile(source, card);
+}
+
+// For abilities that exile a card, like Deathrite Shaman's. kind is which card, like "land ", or
+// undefined without one. Asks whose, then passes on what does it, for once it's all paid, and
+// the card if it's yours.
+function askWhoseToExile(source, kind, onChosen) {
+  if (kind === undefined) {
+    onChosen(() => {});
+    return;
+  }
+  const what = kind.trim() || 'card';
+  const oneOf = `${/^[aeiou]/i.test(what) ? 'an' : 'a'} ${what}`;
+  const own = new Map(graveyardCards().filter((card) => card !== source && fitsExileKind(card.data, kind))
+    .sort((a, b) => b.name.localeCompare(a.name)).map((card) => [card.name, card])); // one of each name
+  const exileYours = (card) => onChosen(() => {
+    moveToExile(card);
+    announce(`${source.name} exiled ${card.name} from your graveyard`);
+  }, card);
+  const exileTheirCard = () => onChosen(() => announce(`${source.name} exiled ${oneOf} from an opponent's graveyard`));
+  if (!own.size) { // it can only be an opponent's
+    exileTheirCard();
+    return;
+  }
+  const yours = [...own.values()].reverse();
+  const askWhich = () => showPrompt(source, `${source.name}: exile which ${what}?`,
+    yours.map((card) => ({ label: card.name, run: () => exileYours(card) })));
+  showPrompt(source, `${source.name}: exile ${oneOf} from whose graveyard?`, [
+    yours.length === 1 ? { label: `Yours (${yours[0].name})`, run: () => exileYours(yours[0]) } : { label: 'Yours', run: askWhich },
+    { label: "An opponent's", run: exileTheirCard },
+  ]);
 }
 
 function exileTheirs(source, data) {

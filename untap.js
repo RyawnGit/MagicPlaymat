@@ -27,7 +27,7 @@ function isClearSubject(subject) {
 function readTargetCount(before) {
   if (/\bany number\b/i.test(before)) return Infinity;
   return before.split(/\s+/).filter(Boolean)
-    .map((word) => NUMBER_WORDS[word.toLowerCase()] ?? Number(word)).find((number) => number >= 0) ?? 1;
+    .map((word) => NUMBER_WORDS[word.toLowerCase()] ?? Number(word)).filter((number) => number >= 0).at(-1) ?? 1; // the most, for "one or two"
 }
 
 // Reads "Untap this artifact" as { self }, "Untap all creatures you control" as { all },
@@ -59,6 +59,7 @@ function readUntapRule(fullText, card) {
     const [, before, subject] = target;
     return {
       target: trimSubject(subject.replace(/, (?:or )?/gi, ' or ')),
+      words: subject,
       amount: readTargetCount(before),
       isOther: /\b(?:another|other)\b/i.test(before),
     };
@@ -89,10 +90,13 @@ function untapCard(card) {
 
 function useUntapRule(source, rule) {
   if (rule.target !== undefined) {
-    pickCards(source, untapTargets(rule, source), rule.amount, 'to untap', (card) => {
+    const untap = (card) => {
+      if (!card.tapped) return;
       untapCard(card);
       announce(`${source.name}: untapped ${card.name}`);
-    });
+    };
+    if (rule.words && useChosenTargets(source, rule.words, untap)) return; // see targets.js
+    pickCards(source, untapTargets(rule, source), rule.amount, 'to untap', untap);
     return;
   }
   let list = [source];
@@ -107,11 +111,17 @@ function useUntapRule(source, rule) {
 // ---------- Choosing cards ----------
 
 // Highlights cards and waits for them to be clicked, up to the number left. action says
-// what for, like "to untap". extra is one more button, as { label, run }.
-function pickCards(source, targets, left, action, run, extra = null) {
+// what for, like "to untap". extra is one more button, as { label, run }. onEnd runs once
+// the choosing is over, even if nothing was chosen.
+function pickCards(source, targets, left, action, run, extra = null, onEnd = null) {
+  const interrupted = picking?.onEnd;
   stopPicking();
-  if ((!targets.length && !extra) || left <= 0) return;
-  picking = { source, targets, left, action, run, extra };
+  if (interrupted) Promise.resolve().then(interrupted);
+  if ((!targets.length && !extra) || left <= 0) {
+    onEnd?.();
+    return;
+  }
+  picking = { source, targets, left, action, run, extra, onEnd };
   targets.forEach((card) => card.elements.playmat.classList.add('can-pick'));
   const question = document.createElement('span');
   const amount = Math.min(left, targets.length);
@@ -121,15 +131,18 @@ function pickCards(source, targets, left, action, run, extra = null) {
     stopPicking();
     extra.run();
   })] : [];
-  pickingBox.replaceChildren(question, ...buttons, createButton('Done', stopPicking));
+  pickingBox.replaceChildren(question, ...buttons, createButton('Done', () => {
+    stopPicking();
+    onEnd?.();
+  }));
   pickingBox.hidden = false;
 }
 
 function pickCard(card) {
-  const { source, targets, left, action, run } = picking;
+  const { source, targets, left, action, run, onEnd } = picking;
   stopPicking();
   run(card);
-  pickCards(source, targets.filter((other) => other !== card && isOnBattlefield(other)), left - 1, action, run);
+  pickCards(source, targets.filter((other) => other !== card && isOnBattlefield(other)), left - 1, action, run, null, onEnd);
 }
 
 function stopPicking() {

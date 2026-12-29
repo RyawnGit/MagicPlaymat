@@ -154,7 +154,8 @@ function useGraveyardAbility(card, keyword) {
 // Spells like Past in Flames, until the turn ends.
 function startPermissions(card, face) {
   for (const { line } of spellLines(face.text)) {
-    if (/\bin your graveyard gains flashback until end of turn\b|^until end of turn, you may play [^.]* from your graveyard\b/i.test(line)) {
+    if (/\bin your graveyard gains flashback until end of turn\b|^until end of turn, you may play [^.]* from your graveyard\b/i.test(line)
+      || EXILES_INSTEAD.test(line)) { // see effects.js
       turnPermissions.push({ source: card, line });
     }
   }

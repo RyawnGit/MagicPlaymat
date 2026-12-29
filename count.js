@@ -91,6 +91,7 @@ function updateBonuses() {
   Promise.resolve().then(() => {
     bonusesQueued = false;
     cards.forEach(showBonus);
+    showLandsLeft(); // see lands.js
   });
 }
 
