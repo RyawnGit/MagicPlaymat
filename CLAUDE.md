@@ -3,7 +3,7 @@
 A Magic: The Gathering playmat, captured by OBS and sent to SpellTable as the camera feed.
 
 ## Tech
-- Plain HTML, CSS and JS. No frameworks, no build step. Card images come from Scryfall.
+- Plain HTML, CSS and JS. No frameworks, no build step. New JS files go in the list at the end of index.html, which loads fresh copies on every refresh. Card images come from Scryfall.
   Must work by opening index.html as a local file, with no server. Buttons and boxes share one look: `ui-style` in index.html (dark grey, one blue highlight).
 
 ## Layout

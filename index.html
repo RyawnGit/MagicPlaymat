@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <title>MTG Playmat</title>
-  <link rel="stylesheet" href="style.css">
+  <script>document.write(`<link rel="stylesheet" href="style.css?${Date.now()}">`); // never an old copy</script>
   <!-- The look of every button, box and panel. app.js copies this into the hand window
        too. :where() lets any other rule change one of these. -->
   <style id="ui-style">
@@ -967,32 +967,14 @@
     </div>
   </template>
 
-  <script src="deck.js"></script>
-  <script src="symbols.js"></script>
-  <script src="mana.js"></script>
-  <script src="count.js"></script>
-  <script src="abilities.js"></script>
-  <script src="hand.js"></script>
-  <script src="look.js"></script>
-  <script src="floating.js"></script>
-  <script src="cast.js"></script>
-  <script src="effects.js"></script>
-  <script src="extras.js"></script>
-  <script src="untap.js"></script>
-  <script src="enter.js"></script>
-  <script src="owed.js"></script>
-  <script src="tokens.js"></script>
-  <script src="counters.js"></script>
-  <script src="attach.js"></script>
-  <script src="soulbond.js"></script>
-  <script src="exiled.js"></script>
-  <script src="triggers.js"></script>
-  <script src="stack.js"></script>
-  <script src="boxes.js"></script>
-  <script src="inspect.js"></script>
-  <script src="world.js"></script>
-  <script src="turns.js"></script>
-  <script src="app.js"></script>
-  <script src="straighten.js"></script>
+  <script>
+    // In the order they run. The time makes each address new, so a refresh never uses old copies.
+    [
+      'deck', 'symbols', 'mana', 'count', 'abilities', 'hand', 'look', 'floating', 'cast',
+      'effects', 'extras', 'untap', 'enter', 'owed', 'tokens', 'counters', 'attach',
+      'soulbond', 'exiled', 'triggers', 'stack', 'boxes', 'inspect', 'world', 'turns',
+      'app', 'straighten',
+    ].forEach((name) => document.write(`<script src="${name}.js?${Date.now()}"><\/script>`));
+  </script>
 </body>
 </html>

@@ -41,7 +41,25 @@ function clickAttach(aura) {
   }
 }
 
-function attach(aura, host) {
+// What an Aura or Equipment can be attached to, like "creature".
+function attachKind(aura) {
+  const face = currentFace(aura);
+  if (/\bEquipment\b/.test(face?.typeLine)) return 'creature you control';
+  return (/\bAura\b/.test(face?.typeLine) && face.text.match(/^enchant ([^(\n]+)/im)?.[1].trim()) || '';
+}
+
+// The card it can go on: this one, or the one this is attached to. So with Snake Umbra on
+// Crystal, clicking either puts Curiosity on Crystal. It's null if neither fits.
+function findHost(aura, card) {
+  const kind = attachKind(aura);
+  for (let host = card; host && kind; host = host.attachedTo) {
+    if (host !== aura && isOnBattlefield(host) && fitsSubject(host, kind, aura)) return host;
+  }
+  return null;
+}
+
+function attach(aura, clicked, wasDropped = false) {
+  const host = findHost(aura, clicked) ?? clicked;
   // Two cards can't be attached to each other, even through a third.
   for (let card = host; card; card = card.attachedTo) {
     if (card === aura) return;
@@ -53,21 +71,21 @@ function attach(aura, host) {
   raise(host);
   arrangeAttached(host);
   announce(`${aura.name} attached to ${host.name}`);
+  // A revealed card enters once it's attached. A dropped one already does, in app.js.
+  if (aura.notEntered && !wasDropped) cardsEntered([aura]);
 }
 
-// An Aura dropped on something it can enchant is attached to it. The closest one counts.
+// An Aura dropped on something it can enchant, or on what's attached to that, is attached
+// to it. The closest one counts.
 // Equipment works too, once it's in play.
 function attachWhereDropped(aura, wasInPlay) {
-  const face = currentFace(aura);
-  const kind = (/\bAura\b/.test(face?.typeLine) && face.text.match(/^enchant ([^(\n]+)/im)?.[1].trim())
-    || (wasInPlay && /\bEquipment\b/.test(face?.typeLine) && 'creature you control');
-  if (!kind) return;
+  if (/\bEquipment\b/.test(currentFace(aura)?.typeLine) && !wasInPlay) return;
   const distance = (card) => Math.hypot(card.x - aura.x, card.y - aura.y);
-  const [host] = cards.filter((card) => card !== aura && isOnBattlefield(card)
+  const [nearest] = cards.filter((card) => card !== aura && isOnBattlefield(card)
     && Math.abs(card.x - aura.x) < CARD_WIDTH / 2 && Math.abs(card.y - aura.y) < CARD_HEIGHT / 2
-    && fitsSubject(card, kind, aura))
+    && findHost(aura, card))
     .sort((a, b) => distance(a) - distance(b));
-  if (host) attach(aura, host);
+  if (nearest) attach(aura, nearest, true);
 }
 
 // Takes a card off whatever it's attached to.
